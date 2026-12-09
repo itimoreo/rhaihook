@@ -1,9 +1,9 @@
-//! Ce que les scripts appellent : les natives du jeu par leur nom ou leur
-//! hash (les arguments rangés en cases comme les handlers les lisent : une
-//! entité et un vecteur en prennent deux), le joueur et son véhicule, les
-//! touches, l'affichage (texte, rectangles, notifications), l'argent, les
-//! données gardées, le journal. Le moteur est celui de Rhai, ses limites
-//! posées pour qu'un script s'arrête en erreur plutôt que de bloquer le jeu.
+//! What scripts call: the game's natives by name or hash (arguments laid
+//! out in slots the way the handlers read them: an entity and a vector take
+//! two each), the player and their vehicle, keys, display (text,
+//! rectangles, notifications), money, saved data, the log. The engine is
+//! Rhai's, its limits set so that a script stops with an error rather than
+//! freezing the game.
 
 use std::ffi::CString;
 use std::path::{Path, PathBuf};
@@ -18,19 +18,19 @@ use crate::overlay::{self, Align, Item};
 
 type RhaiResultOf<T> = Result<T, Box<EvalAltResult>>;
 
-/// Le plus d'opérations d'un appel de fonction d'un script : quelques
-/// millisecondes ; au-delà il est arrêté (une boucle sans fin).
+/// The most operations for one call of a script function: a few
+/// milliseconds; past that it is stopped (an endless loop).
 const MAX_OPERATIONS: u64 = 500_000;
-/// Le plus long texte rendu par une native.
+/// The longest text returned by a native.
 const MAX_TEXT: usize = 1024;
-/// Le plus d'éléments dessinés par image, tous scripts confondus.
+/// The most items drawn per frame, all scripts together.
 const MAX_ITEMS: usize = 512;
 
-/// Une entité du jeu : deux cases (son handle et ce qui va avec).
+/// A game entity: two slots (its handle and what goes with it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Entity(pub [u64; 2]);
 
-/// Un vecteur : x, y, z.
+/// A vector: x, y, z.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Vec3 {
     pub x: f64,
@@ -39,8 +39,8 @@ pub struct Vec3 {
 }
 
 impl Vec3 {
-    /// Ses deux cases : x et y dans la première, z dans la seconde (un
-    /// vecteur de quatre flottants, comme les handlers le lisent).
+    /// Its two slots: x and y in the first, z in the second (a vector of four
+    /// floats, the way the handlers read it).
     pub fn slots(self) -> [u64; 2] {
         let f = |v: f64| u64::from((v as f32).to_bits());
         [f(self.x) | (f(self.y) << 32), f(self.z)]
@@ -52,7 +52,7 @@ impl Vec3 {
     }
 }
 
-/// Ce que le résultat d'une native est lu comme.
+/// What a native's result is read as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ret {
     Unit,
@@ -63,20 +63,20 @@ pub enum Ret {
     Entity,
     Vec3,
     Text,
-    /// Les quatre mots du résultat tels quels (pour découvrir une native).
+    /// The result's four words as they are (to explore a native).
     Raw,
 }
 
-/// Ce qu'une native reçoit en pointeur (`pointer(x)`) : une entité, ou un
-/// nombre dans le premier mot. Les natives qui libèrent un handle prennent
-/// sa place (`DELETE_PED`, `REMOVE_BLIP`).
+/// What a native receives as a pointer (`pointer(x)`): an entity, or a
+/// number in the first word. Natives that free a handle take its address
+/// (`DELETE_PED`, `REMOVE_BLIP`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Pointer(pub [u64; 2]);
 
-/// Un tampon que la native remplit (`out()`) : 64 octets alignés sur 16
-/// (une native peut y écrire un vecteur), relus par le script après
-/// l'appel. Partagé : la copie que garde le script et celle passée à la
-/// native sont le même tampon.
+/// A buffer the native fills (`out()`): 64 bytes aligned on 16 (a native
+/// may write a vector there), read back by the script after the call.
+/// Shared: the copy the script keeps and the one passed to the native are
+/// the same buffer.
 #[derive(Clone, Debug)]
 pub struct Out(pub std::sync::Arc<OutBuf>);
 
@@ -102,14 +102,14 @@ impl Out {
     }
 
     fn u32_at(&self, index: i64) -> RhaiResultOf<u32> {
-        let i = usize::try_from(index).ok().filter(|i| *i < 16).ok_or_else(|| format!("out : case {index} hors du tampon (0 à 15)"))?;
+        let i = usize::try_from(index).ok().filter(|i| *i < 16).ok_or_else(|| format!("out: cell {index} outside the buffer (0 to 15)"))?;
         let b = self.bytes();
         Ok(u32::from_le_bytes([b[i * 4], b[i * 4 + 1], b[i * 4 + 2], b[i * 4 + 3]]))
     }
 }
 
-/// Ce qui vit jusqu'au retour d'une native : les textes et les places
-/// que ses arguments pointent.
+/// What lives until a native returns: the texts and places its arguments
+/// point to.
 #[derive(Default)]
 pub struct Keep {
     pub texts: Vec<CString>,
@@ -117,7 +117,7 @@ pub struct Keep {
     pub outs: Vec<Out>,
 }
 
-/// Les fonctions qui appellent une native, et ce que chacune lit.
+/// The functions that call a native, and what each reads.
 const NATIVE_FNS: [(&str, Ret); 9] = [
     ("native", Ret::Unit),
     ("native_int", Ret::Int),
@@ -131,22 +131,22 @@ const NATIVE_FNS: [(&str, Ret); 9] = [
 ];
 
 static ENGINE: OnceLock<Engine> = OnceLock::new();
-/// Le dossier des scripts (modules `import`) et celui des données.
+/// The scripts folder (`import` modules) and the data folder.
 static SCRIPTS_DIR: OnceLock<PathBuf> = OnceLock::new();
 static DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
-/// Quand les scripts ont tourné la première fois (`seconds()`).
+/// When the scripts first ran (`seconds()`).
 static START: OnceLock<Instant> = OnceLock::new();
-/// Le script dont une fonction tourne.
+/// The script whose function is running.
 static CURRENT: Mutex<String> = Mutex::new(String::new());
-/// Une fonction d'un script tourne, dans le tick : les natives peuvent être
-/// appelées.
+/// A script function is running, inside the tick: natives may be
+/// called.
 static CALLING: AtomicBool = AtomicBool::new(false);
-/// Le texte que chaque script montre : son nom, le texte, jusqu'à quand.
+/// The text each script shows: its name, the text, until when.
 static TEXTS: Mutex<Vec<(String, String, Option<Instant>)>> = Mutex::new(Vec::new());
-/// Ce que les scripts dessinent à cette image.
+/// What the scripts draw this frame.
 static FRAME: Mutex<Vec<Item>> = Mutex::new(Vec::new());
 
-/// Les dossiers des scripts et des données (avant le premier `engine()`).
+/// The scripts and data folders (before the first `engine()`).
 pub fn set_dirs(scripts: &Path, data: &Path) {
     let _ = SCRIPTS_DIR.set(scripts.to_path_buf());
     let _ = DATA_DIR.set(data.to_path_buf());
@@ -164,7 +164,7 @@ pub fn calling(on: bool) {
     CALLING.store(on, Ordering::Release);
 }
 
-/// Le moteur, ses fonctions enregistrées.
+/// The engine, with its functions registered.
 pub fn engine() -> &'static Engine {
     ENGINE.get_or_init(build)
 }
@@ -190,14 +190,14 @@ fn build() -> Engine {
     e
 }
 
-/// Un nombre, entier ou non.
+/// A number, whole or not.
 fn number(v: &Dynamic) -> RhaiResultOf<f64> {
     if let Ok(i) = v.as_int() {
         Ok(i as f64)
     } else if let Ok(f) = v.as_float() {
         Ok(f)
     } else {
-        Err(format!("un nombre est attendu, pas {}", v.type_name()).into())
+        Err(format!("a number is expected, not {}", v.type_name()).into())
     }
 }
 
@@ -268,28 +268,28 @@ fn calls(e: &mut Engine) {
     });
 }
 
-/// Le code d'une touche, par son nom ou son nombre.
+/// A key's code, from its name or number.
 fn key(which: &Dynamic) -> RhaiResultOf<u8> {
     if let Ok(code) = which.as_int() {
-        return u8::try_from(code).ok().filter(|c| *c != 0).ok_or_else(|| format!("touche {code} inconnue").into());
+        return u8::try_from(code).ok().filter(|c| *c != 0).ok_or_else(|| format!("unknown key {code}").into());
     }
-    let name = which.clone().into_string().map_err(|t| format!("une touche est un nom ou un nombre, pas {t}"))?;
-    crate::input::vk(&name).ok_or_else(|| format!("touche « {name} » inconnue").into())
+    let name = which.clone().into_string().map_err(|t| format!("a key is a name or a number, not {t}"))?;
+    crate::input::vk(&name).ok_or_else(|| format!("unknown key \"{name}\"").into())
 }
 
-/// Le début d'un tick des scripts.
+/// The start of a scripts tick.
 pub fn new_tick() {
     let _ = START.get_or_init(Instant::now);
     FRAME.lock().unwrap_or_else(|e| e.into_inner()).clear();
 }
 
-/// Tests : ce que les scripts ont dessiné depuis le dernier tick.
+/// Tests: what the scripts drew since the last tick.
 #[cfg(test)]
 pub fn take_frame() -> Vec<Item> {
     std::mem::take(&mut *FRAME.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
-/// La fin d'un tick : ce qui est dessiné part à l'affichage.
+/// The end of a tick: what was drawn goes to the display.
 pub fn end_tick() {
     let items = std::mem::take(&mut *FRAME.lock().unwrap_or_else(|e| e.into_inner()));
     overlay::publish(items, texts());
@@ -314,7 +314,7 @@ fn helpers(e: &mut Engine) {
             "clavier" | "keyboard" => crate::input::BLOCK_KEYBOARD,
             "manette" | "pad" => crate::input::BLOCK_PAD,
             "tout" | "all" => crate::input::BLOCK_KEYBOARD | crate::input::BLOCK_PAD,
-            other => return Err(format!("block_input : « {other} » inconnu (clavier, manette ou tout)").into()),
+            other => return Err(format!("block_input: unknown \"{other}\" (keyboard, pad or all)").into()),
         };
         crate::input::block(w);
         Ok(())
@@ -345,33 +345,33 @@ fn helpers(e: &mut Engine) {
     .register_fn("load_data", || -> Map { DATA_DIR.get().map(|dir| load_data(dir, &current())).unwrap_or_default() });
 }
 
-/// L'image, si c'est la build connue (l'argent en dépend).
+/// The image, if it is the known build (money depends on it).
 fn money_base() -> Option<usize> {
     crate::game::known_base()
 }
 
 // ---------------------------------------------------------------------------
-// L'affichage
+// Display
 // ---------------------------------------------------------------------------
 
-/// Une couleur : `"#RRGGBB"`, `"#RRGGBBAA"`, `[r, g, b]`, `[r, g, b, a]`
-/// (0-255) ou un entier `0xRRGGBBAA` ; en RGBA.
+/// A color: `"#RRGGBB"`, `"#RRGGBBAA"`, `[r, g, b]`, `[r, g, b, a]`
+/// (0-255) or an integer `0xRRGGBBAA`; as RGBA.
 fn color(v: &Dynamic) -> RhaiResultOf<u32> {
     if let Ok(i) = v.as_int() {
         return Ok(i as u32);
     }
     if let Some(s) = v.clone().try_cast::<ImmutableString>() {
-        return parse_hex_color(&s).ok_or_else(|| format!("couleur « {s} » illisible (#RRGGBB ou #RRGGBBAA)").into());
+        return parse_hex_color(&s).ok_or_else(|| format!("unreadable color \"{s}\" (#RRGGBB or #RRGGBBAA)").into());
     }
     if let Some(a) = v.clone().try_cast::<Array>() {
         let parts: Vec<u32> = a.iter().map(|p| number(p).map(|n| n.clamp(0.0, 255.0) as u32)).collect::<Result<_, _>>()?;
         return match parts.as_slice() {
             [r, g, b] => Ok(r << 24 | g << 16 | b << 8 | 0xff),
             [r, g, b, a] => Ok(r << 24 | g << 16 | b << 8 | a),
-            _ => Err("une couleur en tableau a 3 ou 4 nombres".into()),
+            _ => Err("a color as an array has 3 or 4 numbers".into()),
         };
     }
-    Err(format!("une couleur est attendue, pas {}", v.type_name()).into())
+    Err(format!("a color is expected, not {}", v.type_name()).into())
 }
 
 pub fn parse_hex_color(s: &str) -> Option<u32> {
@@ -387,13 +387,13 @@ pub fn parse_hex_color(s: &str) -> Option<u32> {
 fn push_item(item: Item) -> RhaiResultOf<()> {
     let mut f = FRAME.lock().unwrap_or_else(|e| e.into_inner());
     if f.len() >= MAX_ITEMS {
-        return Err(format!("plus de {MAX_ITEMS} éléments dessinés à cette image").into());
+        return Err(format!("more than {MAX_ITEMS} items drawn this frame").into());
     }
     f.push(item);
     Ok(())
 }
 
-/// Un texte à dessiner, ses options lues dans `opts`.
+/// A text to draw, its options read from `opts`.
 fn text_item(text: String, x: f64, y: f64, opts: &Map) -> RhaiResultOf<Item> {
     let mut item = Item::Text { x: x as f32, y: y as f32, text, size: 22.0, color: 0xffff_ffff, align: Align::Left, shadow: true };
     let Item::Text { size, color: c, align, shadow, .. } = &mut item else { unreachable!() };
@@ -401,17 +401,17 @@ fn text_item(text: String, x: f64, y: f64, opts: &Map) -> RhaiResultOf<Item> {
         match k.as_str() {
             "size" | "taille" => *size = number(v)?.clamp(6.0, 200.0) as f32,
             "color" | "couleur" => *c = color(v)?,
-            "shadow" | "ombre" => *shadow = v.as_bool().map_err(|t| format!("ombre : vrai ou faux, pas {t}"))?,
+            "shadow" | "ombre" => *shadow = v.as_bool().map_err(|t| format!("shadow: true or false, not {t}"))?,
             "align" | "alignement" => {
-                let a = v.clone().into_string().map_err(|t| format!("alignement : un texte, pas {t}"))?;
+                let a = v.clone().into_string().map_err(|t| format!("align: a text, not {t}"))?;
                 *align = match a.to_ascii_lowercase().as_str() {
                     "left" | "gauche" => Align::Left,
                     "center" | "centre" => Align::Center,
                     "right" | "droite" => Align::Right,
-                    other => return Err(format!("alignement « {other} » inconnu (gauche, centre, droite)").into()),
+                    other => return Err(format!("unknown align \"{other}\" (left, center, right)").into()),
                 };
             }
-            other => return Err(format!("option de texte « {other} » inconnue (taille, couleur, ombre, alignement)").into()),
+            other => return Err(format!("unknown text option \"{other}\" (size, color, shadow, align)").into()),
         }
     }
     Ok(item)
@@ -431,10 +431,10 @@ fn drawing(e: &mut Engine) {
 }
 
 // ---------------------------------------------------------------------------
-// Divers
+// Other
 // ---------------------------------------------------------------------------
 
-/// L'état des nombres au hasard des scripts (xorshift), 0 avant le premier.
+/// The state of the scripts' random numbers (xorshift), 0 before the first.
 static RANDOM: AtomicU64 = AtomicU64::new(0);
 
 fn next_random() -> u64 {
@@ -452,12 +452,12 @@ fn next_random() -> u64 {
     x.wrapping_mul(0x2545_f491_4f6c_dd1d)
 }
 
-/// `random()` : un nombre de 0 à 1 (1 exclu).
+/// `random()`: a number from 0 to 1 (1 excluded).
 pub fn random_unit() -> f64 {
     (next_random() >> 11) as f64 / (1u64 << 53) as f64
 }
 
-/// `random(a, b)` : un entier de `a` à `b`, inclus.
+/// `random(a, b)`: a whole number from `a` to `b`, inclusive.
 pub fn random_in(a: i64, b: i64) -> i64 {
     let (low, high) = if a <= b { (a, b) } else { (b, a) };
     let span = high.wrapping_sub(low) as u64;
@@ -467,36 +467,36 @@ pub fn random_in(a: i64, b: i64) -> i64 {
     low.wrapping_add((next_random() % (span + 1)) as i64)
 }
 
-/// Le fichier des données d'un script : `<données>\<nom>.json`.
+/// A script's data file: `<data>\<name>.json`.
 fn data_file(dir: &Path, script: &str) -> PathBuf {
     let stem = Path::new(script).file_stem().map_or_else(|| script.to_owned(), |s| s.to_string_lossy().into_owned());
     dir.join(format!("{stem}.json"))
 }
 
-/// `save_data(map)` : écrit en JSON (par un fichier à côté, renommé : un
-/// plantage pendant l'écriture laisse le dernier entier).
+/// `save_data(map)`: written as JSON (through a file next to it, renamed:
+/// a crash while writing leaves the previous one whole).
 pub fn save_data(dir: &Path, script: &str, data: &Map) -> bool {
     let file = data_file(dir, script);
     let text = rhai::format_map_as_json(data);
     let new = file.with_extension("json.new");
     let wrote = std::fs::create_dir_all(dir).is_ok() && std::fs::write(&new, text).is_ok() && std::fs::rename(&new, &file).is_ok();
     if !wrote {
-        crate::log!("[{script}] données non gardées ({})", file.display());
+        crate::log!("[{script}] data not saved ({})", file.display());
     }
     wrote
 }
 
-/// `load_data()` : ce que [`save_data`] a gardé, une table vide sinon.
+/// `load_data()`: what [`save_data`] kept, an empty map otherwise.
 pub fn load_data(dir: &Path, script: &str) -> Map {
     let file = data_file(dir, script);
     let Ok(text) = std::fs::read_to_string(&file) else { return Map::new() };
     engine().parse_json(text.trim_start_matches('\u{feff}'), true).unwrap_or_else(|e| {
-        crate::log!("[{script}] données illisibles ({}) : {e}", file.display());
+        crate::log!("[{script}] unreadable data ({}): {e}", file.display());
         Map::new()
     })
 }
 
-/// Le véhicule du joueur (ou le dernier, avec `last`), sinon `()`.
+/// The player's vehicle (or the last one, with `last`), otherwise `()`.
 fn vehicle(last: bool) -> RhaiResultOf<Dynamic> {
     let ped = invoke("PLAYER_PED_ID", &[], Ret::Entity)?.try_cast::<Entity>().unwrap_or(Entity([0, 0]));
     if ped.0[0] == 0 {
@@ -509,7 +509,7 @@ fn vehicle(last: bool) -> RhaiResultOf<Dynamic> {
     })
 }
 
-/// Le hash du jeu d'un nom : one-at-a-time de Jenkins, en minuscules.
+/// The game's hash of a name: Jenkins one-at-a-time, lowercased.
 pub fn joaat(name: &str) -> u32 {
     let mut h: u32 = 0;
     for b in name.bytes() {
@@ -534,12 +534,12 @@ fn put_text(text: String, until: Option<Instant>) {
     }
 }
 
-/// Le texte que `script` montre, retiré.
+/// Removes the text `script` shows.
 pub fn forget_text(script: &str) {
     TEXTS.lock().unwrap_or_else(|e| e.into_inner()).retain(|t| t.0 != script);
 }
 
-/// Les lignes que les scripts montrent (celles dont le temps est passé, retirées).
+/// The lines the scripts show (those whose time is up are removed).
 pub fn texts() -> Vec<String> {
     let now = Instant::now();
     let mut texts = TEXTS.lock().unwrap_or_else(|e| e.into_inner());
@@ -547,9 +547,9 @@ pub fn texts() -> Vec<String> {
     texts.iter().flat_map(|t| t.1.lines().map(str::to_owned).collect::<Vec<_>>()).filter(|l| !l.is_empty()).collect()
 }
 
-/// Un argument en cases : un entier dans une, un décimal en f32 dans une,
-/// un booléen en 0 ou 1, une entité ou un vecteur dans deux, un texte en
-/// pointeur (gardé dans `keep` pour l'appel). Le type refusé, sinon.
+/// An argument as slots: an integer in one, a decimal as f32 in one, a
+/// boolean as 0 or 1, an entity or a vector in two, a text as a pointer
+/// (kept in `keep` for the call). Otherwise the type refused.
 pub fn push_arg(slots: &mut Vec<u64>, keep: &mut Keep, arg: &Dynamic) -> Result<(), String> {
     if let Ok(i) = arg.as_int() {
         slots.push(i as u64);
@@ -581,15 +581,15 @@ pub fn push_arg(slots: &mut Vec<u64>, keep: &mut Keep, arg: &Dynamic) -> Result<
     Ok(())
 }
 
-/// Tests : un faux jeu. Chaque appel de native est noté (nom, cases) et
-/// rend `[0x10, 0x20, 0, 0]` (une entité valide, vrai, des nombres non nuls).
+/// Tests: a fake game. Every native call is recorded (name, slots) and
+/// returns `[0x10, 0x20, 0, 0]` (a valid entity, true, non-zero numbers).
 #[cfg(test)]
 pub static MOCK: Mutex<Option<Vec<(String, Vec<u64>)>>> = Mutex::new(None);
-/// Tests : un seul test à la fois touche au faux jeu.
+/// Tests: one test at a time uses the fake game.
 #[cfg(test)]
 pub static MOCK_GATE: Mutex<()> = Mutex::new(());
 
-/// Appelle la native `name` avec `args`, son résultat lu comme `ret`.
+/// Calls the native `name` with `args`, its result read as `ret`.
 fn invoke(name: &str, args: &[Dynamic], ret: Ret) -> RhaiResultOf<Dynamic> {
     #[cfg(test)]
     if MOCK.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
@@ -597,7 +597,7 @@ fn invoke(name: &str, args: &[Dynamic], ret: Ret) -> RhaiResultOf<Dynamic> {
         let mut slots = Vec::new();
         let mut keep = Keep::default();
         for (i, a) in args.iter().enumerate() {
-            push_arg(&mut slots, &mut keep, a).map_err(|t| format!("{name} : argument {} de type {t} non accepté", i + 1))?;
+            push_arg(&mut slots, &mut keep, a).map_err(|t| format!("{name}: argument {} of type {t} not accepted", i + 1))?;
         }
         if let Some(calls) = MOCK.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
             calls.push((name.to_owned(), slots));
@@ -605,22 +605,22 @@ fn invoke(name: &str, args: &[Dynamic], ret: Ret) -> RhaiResultOf<Dynamic> {
         return Ok(read_ret([0x10, 0x20, 0, 0], ret));
     }
     if !CALLING.load(Ordering::Acquire) || !crate::tick::in_tick() {
-        return Err("les fonctions du jeu ne s'appellent que dans start(), tick() ou stop()".into());
+        return Err("game functions can only be called in start(), tick() or stop()".into());
     }
     let hash = natives::resolve(name)?;
     let mut slots = Vec::with_capacity(args.len() + 2);
     let mut keep = Keep::default();
     for (i, a) in args.iter().enumerate() {
-        push_arg(&mut slots, &mut keep, a).map_err(|t| format!("{name} : argument {} de type {t} non accepté", i + 1))?;
+        push_arg(&mut slots, &mut keep, a).map_err(|t| format!("{name}: argument {} of type {t} not accepted", i + 1))?;
     }
-    // SAFETY: dans le tick (vérifié ci-dessus) : un script du jeu tourne ;
-    // les arguments tels que le script les donne, les textes vivants
-    // jusqu'au retour.
+    // SAFETY: inside the tick (checked above): a game script is running;
+    // the arguments as the script gives them, the texts alive until it
+    // returns.
     let r = unsafe { natives::call(hash, &slots) }.map_err(|e| match e {
-        CallError::Missing => format!("{name} : fonction absente de ce jeu"),
-        CallError::Ambiguous => format!("{name} : id porté par deux fonctions du jeu, jamais appelé"),
-        CallError::TooMany => format!("{name} : trop d'arguments"),
-        CallError::Fault(code) => format!("{name} : le jeu a fait une faute ({code:#010x}), appel annulé"),
+        CallError::Missing => format!("{name}: no such function in this game"),
+        CallError::Ambiguous => format!("{name}: id carried by two game functions, never called"),
+        CallError::TooMany => format!("{name}: too many arguments"),
+        CallError::Fault(code) => format!("{name}: the game faulted ({code:#010x}), call cancelled"),
     })?;
     drop(keep);
     Ok(read_ret(r, ret))
@@ -640,9 +640,9 @@ fn read_ret(r: [u64; 4], ret: Ret) -> Dynamic {
     }
 }
 
-/// Où le jeu (1.0.2.1) lit les styles de ses blips, retrouvé dans son
-/// code : à image+0x2a575e8, `movzx edx, word [rip+n]` (combien) puis
-/// `mov rcx, [rip+n]` (la table triée).
+/// Where the game (1.0.2.1) reads its blip styles, found in its code: at
+/// image+0x2a575e8, `movzx edx, word [rip+n]` (how many) then
+/// `mov rcx, [rip+n]` (the sorted table).
 fn blip_style_table(base: usize) -> Option<(u64, u64)> {
     const AT: u64 = 0x02a5_75e8;
     let at = base as u64 + AT;
@@ -656,16 +656,16 @@ fn blip_style_table(base: usize) -> Option<(u64, u64)> {
     Some((count, table))
 }
 
-/// `blip_styles()` : les hashes de tous les styles d'un blip (la table
-/// triée du jeu : 40 octets par entrée, le hash d'abord). Vide si la table
-/// n'est pas là où cette build la garde.
+/// `blip_styles()`: the hashes of every blip style (the game's sorted
+/// table: 40 bytes per entry, the hash first). Empty if the table is not
+/// where this build keeps it.
 fn blip_styles() -> Array {
     let base = crate::image::base();
     if base == 0 {
         return Array::new();
     }
     let Some((count_at, table_at)) = blip_style_table(base) else {
-        crate::log!("blip_styles : table introuvable (autre build ?)");
+        crate::log!("blip_styles: table not found (another build?)");
         return Array::new();
     };
     let count = crate::memory::peek::<2>(count_at).map_or(0, u16::from_le_bytes) as usize;
@@ -717,9 +717,9 @@ mod tests {
         let mut slots = Vec::new();
         let mut keep = Keep::default();
         push_arg(&mut slots, &mut keep, &Dynamic::from(o.clone())).unwrap();
-        // Ce qu'une native écrirait : un f32 puis un vecteur.
+        // What a native would write: an f32, then a vector.
         let at = slots[0] as *mut u8;
-        // SAFETY: le tampon de 64 octets de `o`, vivant (gardé par `keep`).
+        // SAFETY: `o`'s 64-byte buffer, alive (kept by `keep`).
         unsafe {
             std::ptr::copy_nonoverlapping(12.5f32.to_le_bytes().as_ptr(), at, 4);
             std::ptr::copy_nonoverlapping((-3i32).to_le_bytes().as_ptr(), at.add(4), 4);
@@ -734,7 +734,7 @@ mod tests {
 
     #[test]
     fn joaat_is_the_games_hash() {
-        // Valeurs connues de GTA : "adder" et "a_c_cat_01".
+        // Known GTA values: "adder" and "a_c_cat_01".
         assert_eq!(joaat("adder"), 0xb779_a091);
         assert_eq!(joaat("ADDER"), 0xb779_a091);
     }
@@ -743,7 +743,7 @@ mod tests {
     fn natives_are_refused_outside_a_tick() {
         let _gate = MOCK_GATE.lock().unwrap_or_else(|e| e.into_inner());
         let e = run(r#"native_int("PLAYER_PED_ID")"#).unwrap_err();
-        assert!(e.contains("start(), tick() ou stop()"), "{e}");
+        assert!(e.contains("start(), tick() or stop()"), "{e}");
     }
 
     #[test]
@@ -751,10 +751,10 @@ mod tests {
         assert_eq!(parse_hex_color("#ff8000"), Some(0xff80_00ff));
         assert_eq!(parse_hex_color("#ff800080"), Some(0xff80_0080));
         assert_eq!(parse_hex_color("ff8000"), None);
-        let _ = run(r#"draw_text("salut", 0.5, 0.1, #{ taille: 30, couleur: [255, 0, 0], alignement: "centre" })"#).unwrap();
+        let _ = run(r#"draw_text("hello", 0.5, 0.1, #{ size: 30, color: [255, 0, 0], align: "center" })"#).unwrap();
         let _ = run(r##"draw_rect(0.1, 0.1, 0.2, 0.05, "#00000080")"##).unwrap();
-        let e = run(r#"draw_text("x", 0, 0, #{ police: 1 })"#).unwrap_err();
-        assert!(e.contains("inconnue"), "{e}");
+        let e = run(r#"draw_text("x", 0, 0, #{ font: 1 })"#).unwrap_err();
+        assert!(e.contains("unknown"), "{e}");
     }
 
     #[test]
@@ -771,10 +771,10 @@ mod tests {
     fn data_is_kept_and_read_back() {
         let dir = std::env::temp_dir().join(format!("rhaihook-test-{}", std::process::id()));
         let mut m = Map::new();
-        m.insert("argent".into(), Dynamic::from(1500i64));
-        assert!(save_data(&dir, "banque.rhai", &m));
-        let back = load_data(&dir, "banque.rhai");
-        assert_eq!(back.get("argent").and_then(|v| v.as_int().ok()), Some(1500));
+        m.insert("money".into(), Dynamic::from(1500i64));
+        assert!(save_data(&dir, "bank.rhai", &m));
+        let back = load_data(&dir, "bank.rhai");
+        assert_eq!(back.get("money").and_then(|v| v.as_int().ok()), Some(1500));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

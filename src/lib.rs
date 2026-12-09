@@ -1,15 +1,14 @@
-//! RhaiHook : un scripthook en Rhai pour GTA VI (Xbox Series 1.0.2.1),
-//! chargé comme un `.asi` par larp (ou une autre couche de la famille
-//! VIctory) depuis son dossier `mods`.
+//! RhaiHook: a Rhai script hook for GTA VI (Xbox Series 1.0.2.1), loaded
+//! as an `.asi` by larp (or another layer of the VIctory family) from its
+//! `mods` folder.
 //!
-//! Copyright (C) 2026 les auteurs de RhaiHook. Sous licence GPL v3 ou
-//! ultérieure (voir LICENSE). Reprend des idées de ViceHook (MIT, voir
-//! NOTICE).
+//! Copyright (C) 2026 the RhaiHook authors. Licensed under the GPL v3 or
+//! later (see LICENSE). Borrows ideas from ViceHook (MIT, see NOTICE).
 //!
-//! Le démarrage se fait hors du verrou du chargeur : `DllMain` lance un
-//! thread qui attend l'image du jeu, lie les natives, branche le tick et les
-//! entrées, puis charge les scripts. S'il manque quelque chose, RhaiHook le
-//! note au journal et reste éteint, sans gêner le jeu.
+//! Start-up happens outside the loader lock: `DllMain` starts a thread that
+//! waits for the game's image, binds the natives, hooks the tick and the
+//! input, then loads the scripts. If anything is missing, RhaiHook logs it
+//! and stays off without getting in the game's way.
 
 pub mod log;
 pub mod image;
@@ -37,20 +36,20 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 static MODULE: AtomicUsize = AtomicUsize::new(0);
 static DIR: OnceLock<PathBuf> = OnceLock::new();
 
-/// Le dossier de RhaiHook : `<dossier de l'asi>\RhaiHook`.
+/// RhaiHook's folder: `<folder of the asi>\RhaiHook`.
 pub fn dir() -> PathBuf {
     DIR.get().cloned().unwrap_or_else(|| PathBuf::from("RhaiHook"))
 }
 
-/// Le chemin de notre DLL.
+/// The path of our DLL.
 fn module_path() -> PathBuf {
     let mut buf = vec![0u16; 1024];
-    // SAFETY: un tampon de la taille annoncée.
+    // SAFETY: a buffer of the size given.
     let n = unsafe { GetModuleFileNameW(MODULE.load(Ordering::Relaxed) as HMODULE, buf.as_mut_ptr(), buf.len() as u32) } as usize;
     PathBuf::from(String::from_utf16_lossy(&buf[..n]))
 }
 
-/// Attend l'image du jeu (au plus 10 minutes).
+/// Waits for the game's image (10 minutes at most).
 fn wait_for_game() -> Option<image::Game> {
     for _ in 0..(10 * 60 * 4) {
         if let Some(g) = image::find() {
@@ -68,47 +67,47 @@ fn start() {
     log::open(&dir);
     log!("RhaiHook {VERSION} ({})", asi.display());
     let Some(game) = wait_for_game() else {
-        log!("pas d'image du jeu après 10 minutes : RhaiHook reste éteint");
+        log!("no game image after 10 minutes: RhaiHook stays off");
         return;
     };
     image::set(&game);
-    log!("jeu : {} à {:#x}, {} Mo, build {}", game.module, game.base, game.size >> 20, game.build);
+    log!("game: {} at {:#x}, {} MB, build {}", game.module, game.base, game.size >> 20, game.build);
     if game.build != image::KNOWN_BUILD {
-        log!("attention : build {} inconnue (connue : {}) ; les natives sont liées par leur id, le reste peut manquer", game.build, image::KNOWN_BUILD);
+        log!("warning: unknown build {} (known: {}); natives are bound by id, other features may be missing", game.build, image::KNOWN_BUILD);
     }
-    // SAFETY: l'image trouvée, chargée.
+    // SAFETY: the image found, loaded.
     let bound = unsafe { natives::bind(game.base, game.size) };
-    log!("{bound} natives liées ({} ids en double écartés)", natives::twice_count());
+    log!("{bound} natives bound ({} duplicate ids left out)", natives::twice_count());
     let names = natives::load_names(&dir);
-    log!("{names} noms de natives");
+    log!("{names} native names");
     input::install();
     overlay::install();
-    scripts::install(dir.join("scripts"), dir.join("scripts-donnees"), dir.join("scripts-coupes.txt"));
+    scripts::install(dir.join("scripts"), dir.join("script-data"), dir.join("disabled-scripts.txt"));
     tick::on_each_frame(input::begin_tick);
     tick::on_each_frame(scripts::run);
     tick::on_each_frame(input::end_tick);
     if let Err(e) = tick::install() {
-        log!("tick impossible ({e}) : RhaiHook reste éteint");
+        log!("cannot hook the tick ({e}): RhaiHook stays off");
         return;
     }
-    log!("prêt");
-    overlay::notify(format!("RhaiHook {VERSION} prêt"));
+    log!("ready");
+    overlay::notify(format!("RhaiHook {VERSION} ready"));
 }
 
-/// Le point d'entrée de la DLL.
+/// The DLL's entry point.
 ///
 /// # Safety
-/// Appelé par le chargeur de Windows.
+/// Called by the Windows loader.
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn DllMain(module: HMODULE, reason: u32, _: *mut core::ffi::c_void) -> i32 {
     if reason == DLL_PROCESS_ATTACH {
         MODULE.store(module as usize, Ordering::Relaxed);
-        // SAFETY: notre module.
+        // SAFETY: our module.
         unsafe { DisableThreadLibraryCalls(module) };
-        // Aucun travail sous le verrou du chargeur : un thread.
+        // No work under the loader lock: a thread.
         let _ = std::thread::Builder::new().name("rhaihook-start".into()).spawn(|| {
             if std::panic::catch_unwind(start).is_err() {
-                log!("panique au démarrage : RhaiHook reste éteint");
+                log!("panic during start-up: RhaiHook stays off");
             }
         });
     }

@@ -1,16 +1,14 @@
-//! L'affichage : une fenêtre transparente au-dessus du jeu, que la souris
-//! traverse, peinte avec Direct2D et DirectWrite (méthode de ViceHook).
+//! The display: a transparent, click-through window over the game, painted
+//! with Direct2D and DirectWrite (ViceHook's method).
 //!
-//! Elle ne couvre que ce qui est dessiné (le rectangle qui l'englobe), pas
-//! tout l'écran : moins à envoyer au compositeur à chaque changement. Elle
-//! n'est repeinte que quand ce qui est dessiné change, au plus 30 fois par
-//! seconde, et cachée quand le jeu n'est pas devant ou que rien n'est à
-//! montrer.
+//! It only covers what is drawn (the rectangle around it), not the whole
+//! screen: less to send to the compositor on every change. It is only
+//! repainted when what is drawn changes, at most 30 times a second, and
+//! hidden when the game is not in front or there is nothing to show.
 //!
-//! Les positions sont en fractions de la zone du jeu (0 à 1), les tailles
-//! de texte en pixels pour une image de 1080 de haut (mises à l'échelle).
-//! Ne se voit pas en plein écran exclusif (le mode fenêtré sans bordure,
-//! oui).
+//! Positions are fractions of the game's area (0 to 1), text sizes are
+//! pixels for a 1080-pixel-high frame (scaled). Not visible in exclusive
+//! fullscreen (borderless windowed is fine).
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -41,11 +39,11 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 
-/// Combien de temps une notification reste, et ses fondus.
+/// How long a notification stays, and its fades.
 const TOAST_LIFE: Duration = Duration::from_millis(4500);
 const TOAST_FADE: Duration = Duration::from_millis(400);
 const MAX_TOASTS: usize = 5;
-/// Après combien de temps sans tick ce que les scripts dessinent disparaît.
+/// How long without a tick before what the scripts draw disappears.
 const STALE: Duration = Duration::from_millis(500);
 const FRAME: Duration = Duration::from_millis(33);
 
@@ -56,7 +54,7 @@ pub enum Align {
     Right,
 }
 
-/// Un élément dessiné par un script pour une image.
+/// An item a script draws for one frame.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Item {
     Text { x: f32, y: f32, text: String, size: f32, color: u32, align: Align, shadow: bool },
@@ -74,8 +72,8 @@ struct Shared {
 static SHARED: Mutex<Shared> =
     Mutex::new(Shared { items: Vec::new(), panel: Vec::new(), published: None, toasts: Vec::new(), version: 0 });
 
-/// Ce que les scripts dessinent à cette image, et les lignes du panneau
-/// en bas à droite (`show`). Ne repeint que si cela change.
+/// What the scripts draw this frame, and the lines of the panel at the
+/// bottom right (`show`). Repaints only if it changes.
 pub fn publish(items: Vec<Item>, panel: Vec<String>) {
     let mut s = SHARED.lock().unwrap_or_else(|e| e.into_inner());
     let was_stale = s.published.is_none_or(|t| t.elapsed() >= STALE);
@@ -87,7 +85,7 @@ pub fn publish(items: Vec<Item>, panel: Vec<String>) {
     }
 }
 
-/// Une notification en bas à gauche, quelques secondes.
+/// A notification at the bottom left, for a few seconds.
 pub fn notify(text: String) {
     crate::log!("notification : {text}");
     let mut s = SHARED.lock().unwrap_or_else(|e| e.into_inner());
@@ -97,27 +95,27 @@ pub fn notify(text: String) {
     s.version += 1;
 }
 
-/// Lance le thread de l'affichage.
+/// Starts the display thread.
 pub fn install() {
-    let _ = std::thread::Builder::new().name("rhaihook-affichage".into()).spawn(|| {
+    let _ = std::thread::Builder::new().name("rhaihook-display".into()).spawn(|| {
         let r = std::panic::catch_unwind(|| match Overlay::new() {
             Ok(mut o) => o.run(),
-            Err(e) => crate::log!("affichage impossible ({e}) : rien ne sera dessiné"),
+            Err(e) => crate::log!("no display ({e}): nothing will be drawn"),
         });
         if r.is_err() {
-            crate::log!("panique dans l'affichage : rien ne sera plus dessiné");
+            crate::log!("panic in the display: nothing more will be drawn");
         }
     });
 }
 
-/// Une couleur RGBA en couleur Direct2D (alpha multiplié par `fade`).
+/// An RGBA color as a Direct2D color (alpha multiplied by `fade`).
 fn rgba(c: u32, fade: f32) -> D2D1_COLOR_F {
     let f = |shift: u32| ((c >> shift) & 0xff) as f32 / 255.0;
     D2D1_COLOR_F { r: f(24), g: f(16), b: f(8), a: f(0) * fade }
 }
 
-/// Ce qu'une image affiche, mis en place : des rectangles et des textes,
-/// en pixels de la zone du jeu.
+/// What a frame shows, laid out: rectangles and texts, in pixels of the
+/// game's area.
 enum Prim {
     Fill { r: D2D_RECT_F, radius: f32, color: D2D1_COLOR_F },
     Text { at: Vector2, layout: IDWriteTextLayout, color: D2D1_COLOR_F },
@@ -140,7 +138,7 @@ impl Bounds {
         Bounds { left: self.left.min(o.left), top: self.top.min(o.top), right: self.right.max(o.right), bottom: self.bottom.max(o.bottom) }
     }
 
-    /// En pixels entiers, élargi de `pad` et rogné à `w` × `h` ; vide : rien.
+    /// In whole pixels, grown by `pad` and clipped to `w` × `h`; empty: nothing.
     pub fn pixels(self, pad: f32, w: i32, h: i32) -> Option<RECT> {
         let r = RECT {
             left: ((self.left - pad).floor() as i32).max(0),
@@ -152,12 +150,12 @@ impl Bounds {
     }
 }
 
-/// La surface où l'on peint : un DIB 32 bits dans un DC mémoire.
+/// The surface painted on: a 32-bit DIB in a memory DC.
 struct Surface {
     dc: HDC,
     bitmap: HBITMAP,
     old: HGDIOBJ,
-    /// Les pixels (BGRA prémultiplié, de haut en bas).
+    /// The pixels (premultiplied BGRA, top to bottom); read by tests.
     #[cfg_attr(not(test), allow(dead_code))]
     bits: *mut u8,
     w: i32,
@@ -166,7 +164,7 @@ struct Surface {
 
 impl Surface {
     fn new(w: i32, h: i32) -> Option<Surface> {
-        // SAFETY: des objets GDI créés ici, rendus par `Drop`.
+        // SAFETY: GDI objects created here, released by `Drop`.
         unsafe {
             let dc = CreateCompatibleDC(std::ptr::null_mut());
             if dc.is_null() {
@@ -196,7 +194,7 @@ impl Surface {
 
 impl Drop for Surface {
     fn drop(&mut self) {
-        // SAFETY: les objets de `new`.
+        // SAFETY: the objects from `new`.
         unsafe {
             SelectObject(self.dc, self.old);
             DeleteObject(self.bitmap);
@@ -205,7 +203,7 @@ impl Drop for Surface {
     }
 }
 
-/// Le peintre : Direct2D et DirectWrite, sans fenêtre (testable).
+/// The painter: Direct2D and DirectWrite, without a window (testable).
 pub struct Painter {
     target: ID2D1DCRenderTarget,
     write: IDWriteFactory,
@@ -215,7 +213,7 @@ pub struct Painter {
 
 impl Painter {
     pub fn new() -> windows::core::Result<Painter> {
-        // SAFETY: des créations COM, sur ce thread.
+        // SAFETY: COM creations, on this thread.
         unsafe {
             let factory: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
             let props = D2D1_RENDER_TARGET_PROPERTIES {
@@ -238,7 +236,7 @@ impl Painter {
         let format = match self.formats.get(&key) {
             Some(f) => f.clone(),
             None => {
-                // SAFETY: une création DirectWrite.
+                // SAFETY: a DirectWrite creation.
                 let f = unsafe {
                     let f = self.write.CreateTextFormat(
                         w!("Segoe UI"),
@@ -247,7 +245,7 @@ impl Painter {
                         DWRITE_FONT_STYLE_NORMAL,
                         DWRITE_FONT_STRETCH_NORMAL,
                         key as f32 / 4.0,
-                        w!("fr-fr"),
+                        w!("en-us"),
                     )?;
                     f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
                     f
@@ -260,7 +258,7 @@ impl Painter {
             }
         };
         let wide: Vec<u16> = text.encode_utf16().collect();
-        // SAFETY: une mise en page DirectWrite.
+        // SAFETY: a DirectWrite layout.
         unsafe {
             let layout = self.write.CreateTextLayout(&wide, &format, 10_000.0, 10_000.0)?;
             let mut m = DWRITE_TEXT_METRICS::default();
@@ -269,7 +267,7 @@ impl Painter {
         }
     }
 
-    /// Met en place une scène dans une zone de `w` × `h` pixels.
+    /// Lays out a scene in an area of `w` × `h` pixels.
     fn scene(&mut self, items: &[Item], panel: &[String], toasts: &[(String, f32)], w: f32, h: f32) -> Vec<Prim> {
         let k = h / 1080.0;
         let mut prims = Vec::new();
@@ -298,7 +296,7 @@ impl Painter {
                 }
             }
         }
-        // Le panneau de `show` en bas à droite.
+        // The `show` panel at the bottom right.
         if !panel.is_empty() {
             let size = 20.0 * k;
             let pad = 12.0 * k;
@@ -316,7 +314,7 @@ impl Painter {
                 y += m.height + gap;
             }
         }
-        // Les notifications en bas à gauche, la plus récente en bas.
+        // The notifications at the bottom left, the newest at the bottom.
         let mut bottom = h - 120.0 * k;
         for (text, fade) in toasts.iter().rev() {
             let Ok((layout, m)) = self.layout(text, 19.0 * k) else { continue };
@@ -340,7 +338,7 @@ impl Painter {
                 Prim::Fill { r, .. } => Bounds::of(r),
                 Prim::Text { at, layout, .. } => {
                     let mut m = DWRITE_TEXT_METRICS::default();
-                    // SAFETY: une question à une mise en page.
+                    // SAFETY: a query on a layout.
                     let _ = unsafe { layout.GetMetrics(&mut m) };
                     Bounds { left: at.X + m.left, top: at.Y + m.top, right: at.X + m.left + m.width + 3.0, bottom: at.Y + m.top + m.height + 3.0 }
                 }
@@ -348,8 +346,8 @@ impl Painter {
             .reduce(Bounds::union)
     }
 
-    /// Peint `prims` dans le rectangle `area` de la zone du jeu ; le DC
-    /// mémoire où c'est peint.
+    /// Paints `prims` in the rectangle `area` of the game's area; the memory
+    /// DC it is painted into.
     fn paint(&mut self, prims: &[Prim], area: RECT) -> windows::core::Result<HDC> {
         let (w, h) = (area.right - area.left, area.bottom - area.top);
         let fits = self.surface.as_ref().is_some_and(|s| s.w >= w && s.h >= h && s.w <= w * 2 + 64 && s.h <= h * 2 + 64);
@@ -360,7 +358,7 @@ impl Painter {
         let Some(surface) = self.surface.as_ref() else { return Err(windows::core::Error::empty()) };
         let (ox, oy) = (area.left as f32, area.top as f32);
         let bind = windows::Win32::Foundation::RECT { left: 0, top: 0, right: w, bottom: h };
-        // SAFETY: le DC de notre surface ; un dessin Direct2D entre Begin et End.
+        // SAFETY: our surface's DC; Direct2D drawing between Begin and End.
         unsafe {
             self.target.BindDC(windows::Win32::Graphics::Gdi::HDC(surface.dc), &bind)?;
             self.target.BeginDraw();
@@ -388,7 +386,7 @@ impl Painter {
     }
 }
 
-/// La fenêtre du jeu : la plus grande fenêtre visible du processus.
+/// The game's window: the process's largest visible window.
 fn game_window(not: HWND) -> HWND {
     struct Find {
         pid: u32,
@@ -397,10 +395,10 @@ fn game_window(not: HWND) -> HWND {
         area: i64,
     }
     unsafe extern "system" fn each(hwnd: HWND, data: isize) -> i32 {
-        // SAFETY: le `Find` passé à `EnumWindows`.
+        // SAFETY: the `Find` passed to `EnumWindows`.
         let f = unsafe { &mut *(data as *mut Find) };
         let mut pid = 0;
-        // SAFETY: des questions sur une fenêtre.
+        // SAFETY: queries about a window.
         unsafe {
             GetWindowThreadProcessId(hwnd, &mut pid);
             if pid != f.pid || hwnd == f.not || IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 {
@@ -417,19 +415,19 @@ fn game_window(not: HWND) -> HWND {
         1
     }
     let mut f = Find {
-        // SAFETY: une simple question.
+        // SAFETY: a plain query.
         pid: unsafe { windows_sys::Win32::System::Threading::GetCurrentProcessId() },
         not,
         best: std::ptr::null_mut(),
         area: 0,
     };
-    // SAFETY: `each` ne garde rien de `f` après le retour.
+    // SAFETY: `each` keeps nothing of `f` after it returns.
     unsafe { EnumWindows(Some(each), &mut f as *mut Find as isize) };
     f.best
 }
 
 unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: usize, l: isize) -> isize {
-    // SAFETY: le traitement par défaut.
+    // SAFETY: the default handling.
     unsafe { DefWindowProcW(hwnd, msg, w, l) }
 }
 
@@ -439,15 +437,15 @@ struct Overlay {
     game: HWND,
     game_checked: Option<Instant>,
     shown: bool,
-    /// Ce qui a été peint : la version, le rectangle du jeu, l'étape des fondus.
+    /// What was painted: the version, the game's rectangle, the fade step.
     painted: Option<(u64, RECT, u32)>,
 }
 
 impl Overlay {
     fn new() -> Result<Overlay, String> {
-        let painter = Painter::new().map_err(|e| format!("Direct2D : {e}"))?;
+        let painter = Painter::new().map_err(|e| format!("Direct2D: {e}"))?;
         let class: Vec<u16> = "RhaiHookOverlay\0".encode_utf16().collect();
-        // SAFETY: une classe et une fenêtre à nous, sur ce thread.
+        // SAFETY: a class and a window of ours, on this thread.
         let hwnd = unsafe {
             let instance = windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(std::ptr::null());
             let wc = WNDCLASSEXW {
@@ -474,15 +472,15 @@ impl Overlay {
             )
         };
         if hwnd.is_null() {
-            return Err("fenêtre non créée".into());
+            return Err("window not created".into());
         }
-        crate::log!("affichage prêt");
+        crate::log!("display ready");
         Ok(Overlay { hwnd, painter, game: std::ptr::null_mut(), game_checked: None, shown: false, painted: None })
     }
 
     fn run(&mut self) {
         loop {
-            // SAFETY: la file de messages de ce thread.
+            // SAFETY: this thread's message queue.
             unsafe {
                 let mut msg: MSG = std::mem::zeroed();
                 while PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
@@ -497,16 +495,16 @@ impl Overlay {
 
     fn hide(&mut self) {
         if self.shown {
-            // SAFETY: notre fenêtre.
+            // SAFETY: our window.
             unsafe { ShowWindow(self.hwnd, SW_HIDE) };
             self.shown = false;
         }
         self.painted = None;
     }
 
-    /// La zone du jeu en coordonnées de l'écran.
+    /// The game's area in screen coordinates.
     fn game_area(&mut self) -> Option<RECT> {
-        // SAFETY: des questions sur des fenêtres.
+        // SAFETY: queries about windows.
         unsafe {
             if self.game.is_null() || IsWindow(self.game) == 0 || self.game_checked.is_none_or(|t| t.elapsed() > Duration::from_secs(2)) {
                 self.game = game_window(self.hwnd);
@@ -540,7 +538,7 @@ impl Overlay {
                     let age = now.duration_since(*at);
                     let fade_in = (age.as_secs_f32() / TOAST_FADE.as_secs_f32()).min(1.0);
                     let fade_out = ((TOAST_LIFE - age).as_secs_f32() / TOAST_FADE.as_secs_f32()).min(1.0);
-                    // Par paliers : peu de repeints pendant un fondu.
+                    // In steps: few repaints during a fade.
                     (t.clone(), (fade_in.min(fade_out) * 8.0).ceil() / 8.0)
                 })
                 .collect();
@@ -558,7 +556,7 @@ impl Overlay {
         let dc = match self.painter.paint(&prims, area) {
             Ok(dc) => dc,
             Err(e) => {
-                crate::log!("affichage : peinture ratée ({e})");
+                crate::log!("display: painting failed ({e})");
                 return self.hide();
             }
         };
@@ -566,7 +564,7 @@ impl Overlay {
         let at = POINT { x: game.left + area.left, y: game.top + area.top };
         let size = SIZE { cx: area.right - area.left, cy: area.bottom - area.top };
         let from = POINT { x: 0, y: 0 };
-        // SAFETY: notre fenêtre et notre DC mémoire.
+        // SAFETY: our window and our memory DC.
         unsafe {
             UpdateLayeredWindow(self.hwnd, std::ptr::null_mut(), &at, &size, dc, &from, 0, &blend, ULW_ALPHA);
             if !self.shown {
@@ -601,21 +599,21 @@ pub(crate) mod tests {
             Item::Rect { x: 0.1, y: 0.1, w: 0.2, h: 0.1, color: 0xff00_00ff },
             Item::Text { x: 0.5, y: 0.5, text: "Vice City".into(), size: 30.0, color: 0xffff_ffff, align: Align::Center, shadow: true },
         ];
-        let prims = p.scene(&items, &["vitesse : 120 km/h".into()], &[("bonjour".into(), 1.0)], 1920.0, 1080.0);
+        let prims = p.scene(&items, &["speed: 120 km/h".into()], &[("hello".into(), 1.0)], 1920.0, 1080.0);
         assert_eq!(prims.len(), 1 + 2 + 2 + 3);
         let area = Painter::bounds(&prims).unwrap().pixels(4.0, 1920, 1080).unwrap();
-        // Le rectangle rouge (192,108)-(576,216) est dedans.
+        // The red rectangle (192,108)-(576,216) is inside.
         assert!(area.left <= 192 && area.top <= 108);
-        let dc = p.paint(&prims, area).expect("peinture");
+        let dc = p.paint(&prims, area).expect("paint");
         assert!(!dc.is_null());
-        // Le pixel au milieu du rectangle rouge, lu dans le DIB : rouge opaque.
+        // The pixel in the middle of the red rectangle, read from the DIB: opaque red.
         let s = p.surface.as_ref().unwrap();
-        // SAFETY: le DC de notre surface.
+        // SAFETY: our surface's DC.
         let px = unsafe { windows_sys::Win32::Graphics::Gdi::GetPixel(s.dc, 384 - area.left, 162 - area.top) };
         assert_eq!(px & 0xff_ffff, 0x0000ff, "COLORREF {px:#x}");
     }
 
-    /// Un PNG sans compression (blocs « stockés »), RGBA.
+    /// An uncompressed PNG ("stored" blocks), RGBA.
     fn png(w: u32, h: u32, rgba: &[u8]) -> Vec<u8> {
         fn crc(data: &[u8]) -> u32 {
             let mut c = 0xffff_ffffu32;
@@ -664,16 +662,16 @@ pub(crate) mod tests {
         out
     }
 
-    /// Peint `items` sur un fond de coucher de soleil (pour voir la
-    /// transparence) et l'écrit en PNG à `path`.
+    /// Paints `items` over a sunset background (to see the transparency)
+    /// and writes it as a PNG at `path`.
     pub(crate) fn render_png(items: &[Item], toasts: &[(String, f32)], path: &std::path::Path) {
         let (w, h) = (1280i32, 720i32);
         let mut p = Painter::new().expect("Direct2D");
         let prims = p.scene(items, &[], toasts, w as f32, h as f32);
         let area = RECT { left: 0, top: 0, right: w, bottom: h };
-        p.paint(&prims, area).expect("peinture");
+        p.paint(&prims, area).expect("paint");
         let s = p.surface.as_ref().unwrap();
-        // SAFETY: les pixels de notre surface, `s.w * s.h` BGRA.
+        // SAFETY: our surface's pixels, `s.w * s.h` BGRA.
         let px = unsafe { std::slice::from_raw_parts(s.bits, (s.w * s.h * 4) as usize) };
         let mut rgba = Vec::with_capacity((w * h * 4) as usize);
         for y in 0..h {

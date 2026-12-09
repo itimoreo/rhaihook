@@ -1,14 +1,13 @@
-//! Les scripts des joueurs : des fichiers `.rhai` (le langage Rhai) dans
-//! `RhaiHook\scripts`. Chacun peut définir `start()`, `tick()` et `stop()` ;
-//! `tick()` tourne à chaque image dans un script du jeu (`crate::tick`),
-//! `start()` avant le premier tick et `stop()` quand il est coupé. Ce qu'un
-//! script garde d'un appel à l'autre, il le garde dans `this`, une table à
-//! lui.
+//! The players' scripts: `.rhai` files (the Rhai language) in
+//! `RhaiHook\scripts`. Each may define `start()`, `tick()` and `stop()`;
+//! `tick()` runs every frame inside a game script (`crate::tick`), `start()`
+//! before the first tick and `stop()` when it is switched off. What a script
+//! keeps from one call to the next, it keeps in `this`, a map of its own.
 //!
-//! Un fichier réécrit est relu dans la seconde (l'ancienne version arrêtée
-//! d'abord). Un script en erreur (de syntaxe, à l'exécution, trop
-//! d'opérations) est arrêté et son erreur gardée jusqu'à ce que son fichier
-//! change. `scripts-coupes.txt` (un nom par ligne) garde ceux qui sont coupés.
+//! A rewritten file is read again within a second (the old version stopped
+//! first). A script with an error (syntax, at run time, too many operations)
+//! is stopped and its error kept until its file changes.
+//! `disabled-scripts.txt` (one name per line) lists the ones switched off.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
@@ -21,34 +20,34 @@ static OFF_FILE: OnceLock<PathBuf> = OnceLock::new();
 const WATCH_EVERY: Duration = Duration::from_secs(1);
 
 struct Script {
-    /// Le nom de son fichier (`compteur-vitesse.rhai`).
+    /// Its file name (`speedometer.rhai`).
     name: String,
-    /// Quand son fichier a été écrit, à la dernière lecture.
+    /// When its file was written, as of the last read.
     modified: Option<SystemTime>,
     ast: Option<rhai::AST>,
-    /// Voulu (pas dans `scripts-coupes.txt`).
+    /// Wanted (not in `disabled-scripts.txt`).
     wanted: bool,
-    /// `start()` appelé, `stop()` pas encore.
+    /// `start()` called, `stop()` not yet.
     running: bool,
     error: Option<String>,
-    /// Une nouvelle version lue, mise en place au prochain tick.
+    /// A new version read, put in place at the next tick.
     next: Option<Result<rhai::AST, String>>,
-    /// Son fichier a disparu : arrêté et retiré au prochain tick.
+    /// Its file is gone: stopped and removed at the next tick.
     gone: bool,
     this: rhai::Dynamic,
 }
 
-/// Lance la surveillance du dossier des scripts.
+/// Starts watching the scripts folder.
 pub fn install(scripts: PathBuf, data: PathBuf, off_file: PathBuf) {
     let _ = std::fs::create_dir_all(&scripts);
     api::set_dirs(&scripts, &data);
     let _ = OFF_FILE.set(off_file);
-    crate::log!("scripts : {}", scripts.display());
+    crate::log!("scripts: {}", scripts.display());
     let _ = std::thread::Builder::new().name("rhaihook-scripts".into()).spawn(move || {
         let off = load_off();
         loop {
             if std::panic::catch_unwind(|| look(&scripts, &off)).is_err() {
-                crate::log!("scripts : panique pendant la lecture du dossier (rattrapée)");
+                crate::log!("scripts: panic while reading the folder (caught)");
             }
             std::thread::sleep(WATCH_EVERY);
         }
@@ -63,7 +62,7 @@ fn load_off() -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Un regard sur le dossier.
+/// One look at the folder.
 fn look(dir: &Path, off: &[String]) {
     let mut files: Vec<(String, Option<SystemTime>)> = std::fs::read_dir(dir)
         .map(|entries| {
@@ -76,7 +75,7 @@ fn look(dir: &Path, off: &[String]) {
         })
         .unwrap_or_default();
     files.sort_by_key(|f| f.0.to_lowercase());
-    // Ce qu'il faut lire, hors du verrou (une compilation prend du temps).
+    // What to read, outside the lock (compiling takes time).
     let changed: Vec<(String, Option<SystemTime>)> = {
         let scripts = SCRIPTS.lock().unwrap_or_else(|e| e.into_inner());
         files
@@ -96,22 +95,22 @@ fn look(dir: &Path, off: &[String]) {
     for s in scripts.iter_mut() {
         if !s.gone && !files.iter().any(|(name, _)| *name == s.name) {
             s.gone = true;
-            crate::log!("[{}] fichier retiré", s.name);
+            crate::log!("[{}] file removed", s.name);
         }
     }
     for (name, at, result) in read {
         if let Err(e) = &result {
-            crate::log!("[{name}] non lu : {e}");
+            crate::log!("[{name}] not loaded: {e}");
         }
         match scripts.iter_mut().find(|s| s.name == name && !s.gone) {
             Some(s) => {
-                crate::log!("[{name}] relu");
+                crate::log!("[{name}] reloaded");
                 s.modified = at;
                 s.next = Some(result);
             }
             None => {
                 let wanted = !off.iter().any(|o| o.eq_ignore_ascii_case(&name) || o.eq_ignore_ascii_case(name.trim_end_matches(".rhai")));
-                crate::log!("[{name}] trouvé{}", if wanted { "" } else { " (coupé par scripts-coupes.txt)" });
+                crate::log!("[{name}] found{}", if wanted { "" } else { " (switched off by disabled-scripts.txt)" });
                 scripts.push(Script {
                     name,
                     modified: at,
@@ -129,14 +128,14 @@ fn look(dir: &Path, off: &[String]) {
     scripts.sort_by_key(|s| s.name.to_lowercase());
 }
 
-/// Le script de `path`, compilé (son erreur en français sinon).
+/// The script at `path`, compiled (or its error).
 fn compile(path: &Path) -> Result<rhai::AST, String> {
-    let text = std::fs::read_to_string(path).map_err(|e| format!("fichier illisible : {e}"))?;
+    let text = std::fs::read_to_string(path).map_err(|e| format!("unreadable file: {e}"))?;
     let text = text.trim_start_matches('\u{feff}');
-    api::engine().compile(text).map_err(|e| format!("erreur de syntaxe : {e}"))
+    api::engine().compile(text).map_err(|e| format!("syntax error: {e}"))
 }
 
-/// Un tick de tous les scripts, dans un script du jeu.
+/// A tick of every script, inside a game script.
 pub fn run() {
     api::new_tick();
     {
@@ -153,7 +152,7 @@ pub fn run() {
 }
 
 fn step(engine: &rhai::Engine, s: &mut Script) {
-    // Une nouvelle version, ou le fichier parti : l'ancienne arrêtée d'abord.
+    // A new version, or the file gone: the old one stopped first.
     if s.next.is_some() || s.gone {
         if s.running {
             let _ = call(engine, s, "stop");
@@ -182,14 +181,14 @@ fn step(engine: &rhai::Engine, s: &mut Script) {
             let _ = call(engine, s, "stop");
             s.running = false;
             api::forget_text(&s.name);
-            crate::log!("[{}] arrêté", s.name);
+            crate::log!("[{}] stopped", s.name);
         }
         return;
     }
     if !s.running {
         s.this = rhai::Map::new().into();
         s.running = true;
-        crate::log!("[{}] démarré", s.name);
+        crate::log!("[{}] started", s.name);
         if let Err(e) = call(engine, s, "start") {
             fail(engine, s, "start", e);
             return;
@@ -200,22 +199,21 @@ fn step(engine: &rhai::Engine, s: &mut Script) {
     }
 }
 
-/// `s` arrêté sur une erreur dans `what`, gardée jusqu'à ce que son fichier
-/// change.
+/// `s` stopped on an error in `what`, kept until its file changes.
 fn fail(engine: &rhai::Engine, s: &mut Script, what: &str, error: String) {
-    crate::log!("[{}] erreur dans {what}() : {error} ; script arrêté", s.name);
-    crate::overlay::notify(format!("{} : erreur dans {what}(), voir RhaiHook.log", s.name.trim_end_matches(".rhai")));
-    s.error = Some(format!("{what}() : {error}"));
+    crate::log!("[{}] error in {what}(): {error}; script stopped", s.name);
+    crate::overlay::notify(format!("{}: error in {what}(), see RhaiHook.log", s.name.trim_end_matches(".rhai")));
+    s.error = Some(format!("{what}(): {error}"));
     if s.running {
-        // Une dernière chance de rendre ce qu'il a changé.
+        // A last chance to undo what it changed.
         let _ = call(engine, s, "stop");
         s.running = false;
     }
     api::forget_text(&s.name);
 }
 
-/// Appelle la fonction `name` (sans argument) de `s` si elle existe, avec
-/// son `this`.
+/// Calls `s`'s function `name` (no arguments) if it exists, with its
+/// `this`.
 fn call(engine: &rhai::Engine, s: &mut Script, name: &str) -> Result<(), String> {
     let Script { ast: Some(ast), this, .. } = s else { return Ok(()) };
     if !ast.iter_functions().any(|f| f.name == name && f.params.is_empty()) {
@@ -235,7 +233,7 @@ mod tests {
 
     fn script(text: &str) -> Script {
         Script {
-            name: "essai.rhai".into(),
+            name: "test.rhai".into(),
             modified: None,
             ast: None,
             wanted: true,
@@ -265,7 +263,7 @@ mod tests {
         step(api::engine(), &mut s);
         assert!(!s.running);
         assert!(s.error.as_deref().is_some_and(|e| e.starts_with("tick()")), "{:?}", s.error);
-        // Une boucle sans fin est arrêtée elle aussi.
+        // An endless loop is stopped too.
         let mut s = script("fn tick() { loop { } }");
         step(api::engine(), &mut s);
         assert!(s.error.is_some());
@@ -295,26 +293,26 @@ mod tests {
         let mut s = script(&std::fs::read_to_string(dir.join("trainer.rhai")).unwrap());
         s.ast = s.next.take().unwrap().ok();
         call(api::engine(), &mut s, "start").unwrap();
-        // Chaque menu qui ne lit rien du jeu en se dessinant.
-        for menu in ["racine", "joueur", "vehicule", "teleport", "argent"] {
-            let pile: rhai::Array = vec!["racine".into(), menu.into()];
-            s.this.write_lock::<rhai::Map>().unwrap().insert("pile".into(), pile.into());
-            call(api::engine(), &mut s, "dessiner").unwrap_or_else(|e| panic!("{menu}: {e}"));
+        // Every menu that reads nothing from the game while drawn.
+        for menu in ["main", "player", "vehicle", "teleport", "money"] {
+            let stack: rhai::Array = vec!["main".into(), menu.into()];
+            s.this.write_lock::<rhai::Map>().unwrap().insert("stack".into(), stack.into());
+            call(api::engine(), &mut s, "draw_menu").unwrap_or_else(|e| panic!("{menu}: {e}"));
         }
-        // Une entrée choisie plus bas que l'écran fait défiler.
-        s.this.write_lock::<rhai::Map>().unwrap().insert("choix".into(), {
+        // An entry chosen below the screen scrolls the list.
+        s.this.write_lock::<rhai::Map>().unwrap().insert("selected".into(), {
             let mut m = rhai::Map::new();
-            m.insert("joueur".into(), rhai::Dynamic::from(8i64));
+            m.insert("player".into(), rhai::Dynamic::from(8i64));
             m.into()
         });
-        let pile: rhai::Array = vec!["racine".into(), "joueur".into()];
-        s.this.write_lock::<rhai::Map>().unwrap().insert("pile".into(), pile.into());
-        call(api::engine(), &mut s, "dessiner").unwrap();
+        let stack: rhai::Array = vec!["main".into(), "player".into()];
+        s.this.write_lock::<rhai::Map>().unwrap().insert("stack".into(), stack.into());
+        call(api::engine(), &mut s, "draw_menu").unwrap();
     }
 
-    /// Le trainer contre un faux jeu : chaque action, réglage et option
-    /// tourne sans erreur, et les natives reçoivent leurs cases comme le
-    /// trainer de larp les rangeait.
+    /// The trainer against a fake game: every action, setting and option
+    /// runs without error, and the natives get their slots the way larp's
+    /// trainer laid them out.
     #[test]
     fn the_trainer_runs_every_entry_against_a_fake_game() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts");
@@ -324,7 +322,7 @@ mod tests {
         *api::MOCK.lock().unwrap() = Some(Vec::new());
         let e = api::engine();
         call(e, &mut s, "start").unwrap();
-        // Toutes les options, puis un tick (et le dessin du menu Monde).
+        // Every option, then a tick (and drawing the World menu).
         {
             let mut this = s.this.write_lock::<rhai::Map>().unwrap();
             let opt = this.get_mut("opt").unwrap();
@@ -335,21 +333,21 @@ mod tests {
         }
         call(e, &mut s, "tick").unwrap();
         let ids = [
-            "soigner", "armure", "recherche", "reparer", "redresser", "boost", "point", "garder", "revenir",
-            "argent_1000", "tout_couper",
+            "heal", "armour", "clear_wanted", "repair", "flip", "boost", "waypoint", "save_position", "go_back",
+            "money_1000", "all_off",
         ];
         let src = format!(
-            "fn essai() {{ {} this.regler(\"heure\", 1); this.regler(\"heure\", -1); this.regler(\"meteo\", 1);              this.teleport_suite(); this.valeur(\"heure\"); this.pile = [\"racine\", \"monde\"]; this.dessiner(); }}",
-            ids.iter().map(|i| format!("this.agir(\"{i}\");")).collect::<String>()
+            "fn trial() {{ {} this.adjust(\"hour\", 1); this.adjust(\"hour\", -1); this.adjust(\"weather\", 1);              this.teleport_step(); this.value(\"hour\"); this.stack = [\"main\", \"world\"]; this.draw_menu(); }}",
+            ids.iter().map(|i| format!("this.do_action(\"{i}\");")).collect::<String>()
         );
         let extra = e.compile(&src).unwrap();
         s.ast = Some(s.ast.take().unwrap().merge(&extra));
-        call(e, &mut s, "essai").unwrap();
+        call(e, &mut s, "trial").unwrap();
         call(e, &mut s, "stop").unwrap();
         let calls = api::MOCK.lock().unwrap().take().unwrap();
-        let find = |n: &str| calls.iter().find(|c| c.0 == n).unwrap_or_else(|| panic!("{n} jamais appelée")).1.clone();
+        let find = |n: &str| calls.iter().find(|c| c.0 == n).unwrap_or_else(|| panic!("{n} never called")).1.clone();
         let f = |x: f32| u64::from(x.to_bits());
-        // Le fork : [e0, e1, x|y, z|0, 0, 0, 0, 0.0].
+        // The fork: [e0, e1, x|y, z|0, 0, 0, 0, 0.0].
         assert_eq!(find("SET_ENTITY_COORDS_NO_OFFSET").len(), 8);
         assert_eq!(find("_RESTORE_PED_STAMINA"), vec![0x10, 0x20, f(100.0)]);
         assert_eq!(find("SET_PED_ARMOUR"), vec![0x10, 0x20, 100]);
@@ -363,7 +361,7 @@ mod tests {
         assert_eq!((ground.len(), ground[1] as u32), (4, 1000.0f32.to_bits()));
         assert!(ground[2] % 16 == 0 && ground[3] % 16 == 0);
         assert_eq!(find("GET_PLAYER_WANTED_LEVEL"), vec![0x10, 0x20]);
-        // Après stop() : tout défait.
+        // After stop(): everything undone.
         let last = |n: &str| calls.iter().rev().find(|c| c.0 == n).unwrap().1.clone();
         assert_eq!(last("SET_ENTITY_INVINCIBLE")[2], 0);
         assert_eq!(last("SET_ENTITY_VISIBLE"), vec![0x10, 0x20, 1]);
@@ -372,11 +370,11 @@ mod tests {
         assert_eq!(last("MODIFY_VEHICLE_TOP_SPEED")[2], f(0.0));
     }
 
-    /// Le menu du trainer peint en PNG (`RHAIHOOK_PNG` : un dossier) :
-    /// `cargo test apercu -- --ignored`.
+    /// The trainer's menu painted as PNG (`RHAIHOOK_PNG`: a folder):
+    /// `cargo test trainer_preview -- --ignored`.
     #[test]
-    #[ignore = "demande RHAIHOOK_PNG"]
-    fn apercu_du_trainer() {
+    #[ignore = "needs RHAIHOOK_PNG"]
+    fn trainer_preview() {
         let Ok(out) = std::env::var("RHAIHOOK_PNG") else { return };
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts");
         let mut s = script(&std::fs::read_to_string(dir.join("trainer.rhai")).unwrap());
@@ -385,14 +383,14 @@ mod tests {
         *api::MOCK.lock().unwrap() = Some(Vec::new());
         let e = api::engine();
         call(e, &mut s, "start").unwrap();
-        for (menu, choix, on) in [("racine", 1i64, &[][..]), ("joueur", 3, &["invincible", "munitions", "police"][..])] {
+        for (menu, selected, on) in [("main", 1i64, &[][..]), ("player", 3, &["god_mode", "ammo", "no_police"][..])] {
             {
                 let mut this = s.this.write_lock::<rhai::Map>().unwrap();
-                let pile: rhai::Array = vec!["racine".into(), menu.into()];
-                this.insert("pile".into(), pile.into());
+                let stack: rhai::Array = vec!["main".into(), menu.into()];
+                this.insert("stack".into(), stack.into());
                 let mut c = rhai::Map::new();
-                c.insert(menu.into(), choix.into());
-                this.insert("choix".into(), c.into());
+                c.insert(menu.into(), selected.into());
+                this.insert("selected".into(), c.into());
                 let opt = this.get_mut("opt").unwrap();
                 let mut m = opt.write_lock::<rhai::Map>().unwrap();
                 for k in on {
@@ -400,9 +398,9 @@ mod tests {
                 }
             }
             let _ = api::take_frame();
-            call(e, &mut s, "dessiner").unwrap();
+            call(e, &mut s, "draw_menu").unwrap();
             let items = api::take_frame();
-            crate::overlay::tests::render_png(&items, &[("Invincible : activé".into(), 1.0)], &Path::new(&out).join(format!("trainer-{menu}.png")));
+            crate::overlay::tests::render_png(&items, &[("Invincible: on".into(), 1.0)], &Path::new(&out).join(format!("trainer-{menu}.png")));
         }
         *api::MOCK.lock().unwrap() = None;
     }

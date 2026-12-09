@@ -1,26 +1,26 @@
-//! Ce que les scripts ne peuvent pas lire par une native, lu dans la
-//! mémoire du jeu (build 1.0.2.1 seulement, relevé dans le trainer de larp) :
-//! la santé du joueur et la liste des météos. Chaque adresse est vérifiée
-//! avant usage (le code du jeu qui y accède, ou la vraisemblance des
-//! valeurs) ; ailleurs, rien n'est lu ni écrit.
+//! What scripts cannot get through a native, read from the game's memory
+//! (build 1.0.2.1 only, taken from larp's trainer): the player's health and
+//! the list of weathers. Every address is checked before use (the game code
+//! that reaches it, or whether the values make sense); otherwise nothing is
+//! read or written.
 
 use crate::memory::{peek, peek_u64, write};
 
-/// Le `CPed*` du joueur local.
+/// The local player's `CPed*`.
 const LOCAL_PLAYER: usize = 0x0ab5_6e38;
-/// La table des types d'entités de l'ECS, 0x238 octets par type, indexée
-/// par les bits 17..22 du handle (la recherche du jeu à image+0x6db7b80).
+/// The ECS entity type table, 0x238 bytes per type, indexed by bits 17..22
+/// of the handle (the game's lookup at image+0x6db7b80).
 const ENTITY_TYPES: usize = 0x0abb_f3b0;
 
-/// La liste des météos du jeu : combien, un pointeur vers les entrées
-/// (0x38 octets, le hash du nom d'abord), l'index de la météo actuelle.
+/// The game's weather list: how many, a pointer to the entries (0x38 bytes,
+/// the name's hash first), the index of the current weather.
 const WEATHER_COUNT: usize = 0x0ab4_5e80;
 const WEATHER_LIST: usize = 0x0ab4_5eb8;
 const WEATHER_NOW: usize = 0x0ab4_6190;
 const WEATHER_ENTRY: u64 = 0x38;
 const WEATHER_MOST: u32 = 1024;
-/// Le code du jeu qui lit ou écrit ces globales : son RVA, ses octets
-/// avant un déplacement relatif à RIP, la globale visée.
+/// The game code that reads or writes these globals: its RVA, its bytes
+/// before a RIP-relative displacement, the global it reaches.
 const WEATHER_CODE: [(usize, &[u8], usize); 4] = [
     (0x03eb_0cf0, &[0x8B, 0x05], 0x0ab4_6194),
     (0x03eb_0cf6, &[0x48, 0x8B, 0x0D], WEATHER_LIST),
@@ -28,19 +28,19 @@ const WEATHER_CODE: [(usize, &[u8], usize); 4] = [
     (0x0237_1e9b, &[0x89, 0x3D], WEATHER_NOW),
 ];
 
-/// L'image, si c'est la build connue.
+/// The image, if it is the known build.
 pub fn known_base() -> Option<usize> {
     let base = crate::image::base();
     if base == 0 {
         return None;
     }
-    // SAFETY: l'image trouvée au démarrage, ses en-têtes chargés.
+    // SAFETY: the image found at start-up, its headers loaded.
     let build = crate::image::build_of(unsafe { crate::image::bytes(base, 0x1000) });
     (build == Some(crate::image::KNOWN_BUILD)).then_some(base)
 }
 
-/// Si l'instruction à `at` (RVA) est `opcode` suivi d'un déplacement
-/// relatif à RIP vers `global`.
+/// Whether the instruction at `at` (RVA) is `opcode` followed by a
+/// RIP-relative displacement to `global`.
 fn reaches(base: usize, at: usize, opcode: &[u8], global: usize) -> bool {
     let Some(code) = peek::<8>((base + at) as u64) else { return false };
     let len = opcode.len();
@@ -55,7 +55,7 @@ pub(crate) fn weather_ok(base: usize) -> bool {
     WEATHER_CODE.iter().all(|&(at, opcode, global)| reaches(base, at, opcode, global))
 }
 
-/// Les hashes des météos du jeu, dans son ordre (vide : liste introuvable).
+/// The hashes of the game's weathers, in its order (empty: list not found).
 pub fn weathers() -> Vec<u32> {
     let Some(base) = known_base().filter(|&b| weather_ok(b)) else { return Vec::new() };
     let Some(count) = peek::<4>((base + WEATHER_COUNT) as u64).map(u32::from_le_bytes).filter(|c| (1..=WEATHER_MOST).contains(c))
@@ -70,15 +70,15 @@ pub fn weathers() -> Vec<u32> {
     entries.chunks_exact(WEATHER_ENTRY as usize).map(|e| u32::from_le_bytes([e[0], e[1], e[2], e[3]])).collect()
 }
 
-/// L'index de la météo actuelle dans [`weathers`] (aucun si introuvable).
+/// The index of the current weather in [`weathers`] (none if not found).
 pub fn weather_now() -> Option<u32> {
     let base = known_base().filter(|&b| weather_ok(b))?;
     peek::<4>((base + WEATHER_NOW) as u64).map(u32::from_le_bytes)
 }
 
-/// Le bloc de santé du joueur : le getter de santé du jeu (image+0x62de50)
-/// cherche le handle du ped dans l'ECS puis lit `[[composant+0x20]+0x68]` ;
-/// la santé est à +0x40, son maximum à +0x3c. Chaque lecture est vérifiée.
+/// The player's health block: the game's health getter (image+0x62de50)
+/// looks the ped's handle up in the ECS, then reads `[[component+0x20]+0x68]`;
+/// health is at +0x40, its maximum at +0x3c. Every read is checked.
 fn health_block(base: usize) -> Option<u64> {
     let ped = peek_u64((base + LOCAL_PLAYER) as u64).filter(|p| *p > 0x10000)?;
     let handle = u32::from_le_bytes(peek::<4>(ped + 0x9c)?);
@@ -101,7 +101,7 @@ fn health_block(base: usize) -> Option<u64> {
     peek_u64(first + 0x68).filter(|p| *p > 0x10000)
 }
 
-/// La santé du joueur et son maximum, si le bloc est vraisemblable.
+/// The player's health and its maximum, if the block makes sense.
 pub fn health() -> Option<(f32, f32)> {
     let block = health_block(known_base()?)?;
     let now = f32::from_le_bytes(peek::<4>(block + 0x40)?);
@@ -109,8 +109,8 @@ pub fn health() -> Option<(f32, f32)> {
     (max.is_finite() && (50.0..=100_000.0).contains(&max) && now.is_finite()).then_some((now, max))
 }
 
-/// La santé du joueur remise au maximum (pas s'il est mort : la mort du
-/// jeu suit son cours) ; si c'est fait.
+/// Puts the player's health back to its maximum (not when dead: the
+/// game's death runs its course); whether it was done.
 pub fn heal() -> bool {
     let Some(base) = known_base() else { return false };
     let Some(block) = health_block(base) else { return false };

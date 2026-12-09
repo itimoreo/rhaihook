@@ -1,53 +1,53 @@
 // =====================================================================
-//  Trainer RhaiHook
+//  RhaiHook trainer
 // =====================================================================
 //
-// Ouvrir / fermer : F3 au clavier, RB + croix gauche à la manette.
-// Dans le menu : HAUT / BAS (croix) pour choisir, ENTREE (A) pour valider,
-// GAUCHE / DROITE pour régler une valeur, RETOUR ou ECHAP (B) pour revenir.
-// Pendant que le menu est ouvert, le jeu ne voit pas les touches.
+// Open / close: F3 on the keyboard, RB + D-pad left on a controller.
+// In the menu: UP / DOWN (D-pad) to choose, ENTER (A) to select,
+// LEFT / RIGHT to change a value, BACKSPACE or ESC (B) to go back.
+// While the menu is open, the game does not see your keys.
 //
-// Les options cochées sont gardées d'une partie à l'autre
-// (RhaiHook\scripts-donnees\trainer.json) et défaites quand le script
-// s'arrête. Les arguments des fonctions du jeu sont ceux vérifiés sur la
-// build 1.0.2.1 par le trainer de larp.
+// The options you switch on are kept between sessions
+// (RhaiHook\script-data\trainer.json) and undone when the script stops.
+// The game functions' arguments are the ones checked on build 1.0.2.1
+// by larp's trainer.
 
 fn start() {
-    // Les touches (modifiables ici).
-    this.touche = "F3";
-    this.pad_tenu = "PAD_RB";
-    this.pad_appui = "PAD_LEFT";
+    // The keys (change them here).
+    this.key = "F3";
+    this.pad_hold = "PAD_RB";
+    this.pad_press = "PAD_LEFT";
 
-    this.ouvert = false;
-    this.pile = ["racine"];
-    this.choix = #{};
-    this.debut = #{};
+    this.open = false;
+    this.stack = ["main"];
+    this.selected = #{};
+    this.first = #{};
     this.rep = #{};
     this.opt = #{
-        invincible: false, endurance: false, munitions: false, invisible: false,
-        ignore: false, police: false, auto_invincible: false, vitesse: false,
-        heure_figee: false, ralenti: false
+        god_mode: false, stamina: false, ammo: false, invisible: false,
+        ignored: false, no_police: false, car_god: false, top_speed: false,
+        freeze_clock: false, slow_motion: false
     };
-    this.fait = this.opt;
-    this.dernier = -10.0;
-    this.max_recherche = ();
-    this.auto = ();
-    this.auto_rapide = ();
+    this.done = this.opt;
+    this.last_apply = -10.0;
+    this.max_wanted = ();
+    this.car = ();
+    this.fast_car = ();
     this.tp = ();
-    this.place = ();
-    this.meteos = [];
-    this.meteo_i = -1;
-    this.noms_meteo = #{};
+    this.saved = ();
+    this.weather_list = [];
+    this.weather_i = -1;
+    this.weather_names = #{};
     for p in [
-        ["EXTRASUNNY", "Grand soleil"], ["CLEAR", "Dégagé"], ["CLOUDS", "Nuageux"], ["SMOG", "Smog"],
-        ["FOGGY", "Brouillard"], ["OVERCAST", "Couvert"], ["RAIN", "Pluie"], ["THUNDER", "Orage"],
-        ["CLEARING", "Éclaircies"], ["NEUTRAL", "Neutre"], ["SNOW", "Neige"], ["BLIZZARD", "Blizzard"],
-        ["SNOWLIGHT", "Neige légère"], ["XMAS", "Noël"], ["HALLOWEEN", "Halloween"], ["SUNNY", "Ensoleillé"],
-        ["STORM", "Tempête"], ["HURRICANE", "Ouragan"], ["HAZE", "Brume"], ["HUMID", "Humide"],
-        ["DRIZZLE", "Bruine"], ["WINDY", "Venteux"], ["HEATWAVE", "Canicule"],
-        ["TROPICAL_STORM", "Tempête tropicale"], ["SHOWERS", "Averses"]
+        ["EXTRASUNNY", "Extra sunny"], ["CLEAR", "Clear"], ["CLOUDS", "Clouds"], ["SMOG", "Smog"],
+        ["FOGGY", "Foggy"], ["OVERCAST", "Overcast"], ["RAIN", "Rain"], ["THUNDER", "Thunder"],
+        ["CLEARING", "Clearing"], ["NEUTRAL", "Neutral"], ["SNOW", "Snow"], ["BLIZZARD", "Blizzard"],
+        ["SNOWLIGHT", "Light snow"], ["XMAS", "Christmas"], ["HALLOWEEN", "Halloween"], ["SUNNY", "Sunny"],
+        ["STORM", "Storm"], ["HURRICANE", "Hurricane"], ["HAZE", "Haze"], ["HUMID", "Humid"],
+        ["DRIZZLE", "Drizzle"], ["WINDY", "Windy"], ["HEATWAVE", "Heatwave"],
+        ["TROPICAL_STORM", "Tropical storm"], ["SHOWERS", "Showers"]
     ] {
-        this.noms_meteo[`${joaat(p[0])}`] = p[1];
+        this.weather_names[`${joaat(p[0])}`] = p[1];
     }
 
     let d = load_data();
@@ -56,278 +56,278 @@ fn start() {
             if k in this.opt { this.opt[k] = d.options[k] == true; }
         }
     }
-    if "place" in d && type_of(d.place) == "array" && d.place.len() == 3 {
-        this.place = vec3(d.place[0], d.place[1], d.place[2]);
+    if "position" in d && type_of(d.position) == "array" && d.position.len() == 3 {
+        this.saved = vec3(d.position[0], d.position[1], d.position[2]);
     }
-    let actives = this.opt.values().filter(|v| v).len();
-    if actives > 0 {
-        notify(`Trainer : ${actives} option(s) active(s), ${this.touche} pour le menu`);
+    let on = this.opt.values().filter(|v| v).len();
+    if on > 0 {
+        notify(`Trainer: ${on} option(s) on, ${this.key} for the menu`);
     }
 }
 
 fn stop() {
-    // Tout défaire, sans l'enregistrer : les options reviennent au démarrage.
+    // Undo everything without saving it: the options come back on start.
     if this.tp != () {
         native("FREEZE_ENTITY_POSITION", [this.tp.e, false]);
         this.tp = ();
     }
-    let garde = this.opt;
+    let kept = this.opt;
     for k in this.opt.keys() { this.opt[k] = false; }
-    this.appliquer(true);
-    this.opt = garde;
+    this.apply(true);
+    this.opt = kept;
 }
 
 fn tick() {
-    if key_pressed(this.touche) || (key_down(this.pad_tenu) && key_pressed(this.pad_appui)) {
-        this.ouvert = !this.ouvert;
-        if this.ouvert { this.rep = #{}; }
-    } else if this.ouvert {
+    if key_pressed(this.key) || (key_down(this.pad_hold) && key_pressed(this.pad_press)) {
+        this.open = !this.open;
+        if this.open { this.rep = #{}; }
+    } else if this.open {
         block_input();
-        this.naviguer();
+        this.navigate();
     }
-    if this.ouvert { this.dessiner(); }
-    this.appliquer(false);
-    this.teleport_suite();
+    if this.open { this.draw_menu(); }
+    this.apply(false);
+    this.teleport_step();
 }
 
 // ---------------------------------------------------------------------
-//  Les menus
+//  Menus
 // ---------------------------------------------------------------------
 
-fn bascule(id, nom, desc) { #{ k: "bascule", id: id, nom: nom, desc: desc } }
-fn action(id, nom, desc) { #{ k: "action", id: id, nom: nom, desc: desc } }
-fn sous_menu(id, nom, desc) { #{ k: "menu", id: id, nom: nom, desc: desc } }
-fn reglage(id, nom, desc) { #{ k: "reglage", id: id, nom: nom, desc: desc } }
-fn info(id, nom, desc) { #{ k: "info", id: id, nom: nom, desc: desc } }
+fn toggle(id, name, desc) { #{ kind: "toggle", id: id, name: name, desc: desc } }
+fn action(id, name, desc) { #{ kind: "action", id: id, name: name, desc: desc } }
+fn submenu(id, name, desc) { #{ kind: "menu", id: id, name: name, desc: desc } }
+fn setting(id, name, desc) { #{ kind: "setting", id: id, name: name, desc: desc } }
+fn info(id, name, desc) { #{ kind: "info", id: id, name: name, desc: desc } }
 
-fn titre(id) {
+fn title(id) {
     switch id {
-        "racine" => "Menu principal",
-        "joueur" => "Joueur",
-        "vehicule" => "Véhicule",
-        "monde" => "Monde",
-        "teleport" => "Téléportation",
-        "argent" => "Argent",
+        "main" => "Main menu",
+        "player" => "Player",
+        "vehicle" => "Vehicle",
+        "world" => "World",
+        "teleport" => "Teleport",
+        "money" => "Money",
         _ => id
     }
 }
 
-fn entrees(id) {
+fn entries(id) {
     switch id {
-        "racine" => [
-            sous_menu("joueur", "Joueur", "Santé, armure, munitions, police..."),
-            sous_menu("vehicule", "Véhicule", "Réparer, redresser, accélérer, indestructible."),
-            sous_menu("monde", "Monde", "Heure, météo, ralenti."),
-            sous_menu("teleport", "Téléportation", "Au point de la carte, ou à une position gardée."),
-            sous_menu("argent", "Argent", "Ajouter de l'argent liquide."),
-            action("tout_couper", "Tout désactiver", "Coupe toutes les options actives.")
+        "main" => [
+            submenu("player", "Player", "Health, armour, ammo, police..."),
+            submenu("vehicle", "Vehicle", "Repair, flip, boost, indestructible."),
+            submenu("world", "World", "Time, weather, slow motion."),
+            submenu("teleport", "Teleport", "To the map waypoint, or to a saved position."),
+            submenu("money", "Money", "Add cash."),
+            action("all_off", "Switch everything off", "Turns every active option off.")
         ],
-        "joueur" => [
-            bascule("invincible", "Invincible", "Le personnage ne prend plus de dégâts."),
-            action("soigner", "Soigner", "Remet la santé au maximum."),
-            action("armure", "Armure pleine", "Met l'armure au maximum."),
-            bascule("endurance", "Endurance infinie", "L'endurance est remise au maximum chaque seconde."),
-            bascule("munitions", "Munitions infinies", "Les chargeurs de toutes les armes restent pleins."),
-            bascule("invisible", "Invisible", "Le personnage n'est plus visible."),
-            bascule("ignore", "Ignoré par tous", "La police et les passants ignorent le joueur."),
-            bascule("police", "Pas de police", "Aucun niveau de recherche possible."),
-            action("recherche", "Effacer la recherche", "Retire le niveau de recherche actuel.")
+        "player" => [
+            toggle("god_mode", "Invincible", "The character takes no damage."),
+            action("heal", "Heal", "Puts health back to its maximum."),
+            action("armour", "Full armour", "Puts armour to its maximum."),
+            toggle("stamina", "Infinite stamina", "Stamina is refilled every second."),
+            toggle("ammo", "Infinite ammo", "Every weapon's clip stays full."),
+            toggle("invisible", "Invisible", "The character can no longer be seen."),
+            toggle("ignored", "Ignored by everyone", "The police and passers-by ignore the player."),
+            toggle("no_police", "No police", "No wanted level can be gained."),
+            action("clear_wanted", "Clear wanted level", "Removes the current wanted level.")
         ],
-        "vehicule" => [
-            bascule("auto_invincible", "Indestructible", "Le véhicule où vous êtes ne s'abîme plus, pneus compris."),
-            action("reparer", "Réparer", "Répare le véhicule actuel (ou le dernier)."),
-            action("redresser", "Remettre sur ses roues", "Retourne le véhicule actuel (ou le dernier)."),
-            action("boost", "Accélération", "Pousse le véhicule vers l'avant (+54 km/h)."),
-            bascule("vitesse", "Vitesse max +100 %", "Double la vitesse maximale du véhicule actuel.")
+        "vehicle" => [
+            toggle("car_god", "Indestructible", "The vehicle you are in takes no damage, tyres included."),
+            action("repair", "Repair", "Repairs the current vehicle (or the last one)."),
+            action("flip", "Flip back on its wheels", "Turns the current vehicle (or the last one) upright."),
+            action("boost", "Boost", "Pushes the vehicle forward (+54 km/h)."),
+            toggle("top_speed", "Top speed +100 %", "Doubles the current vehicle's top speed.")
         ],
-        "monde" => [
-            reglage("heure", "Heure", "GAUCHE / DROITE : une heure de moins ou de plus."),
-            bascule("heure_figee", "Figer l'heure", "L'horloge du jeu s'arrête."),
-            reglage("meteo", "Météo", "GAUCHE / DROITE : la météo précédente ou suivante du jeu."),
-            bascule("ralenti", "Ralenti", "Le temps passe à 40 %.")
+        "world" => [
+            setting("hour", "Time", "LEFT / RIGHT: one hour back or forward."),
+            toggle("freeze_clock", "Freeze time", "The game's clock stops."),
+            setting("weather", "Weather", "LEFT / RIGHT: the game's previous or next weather."),
+            toggle("slow_motion", "Slow motion", "Time runs at 40 %.")
         ],
         "teleport" => [
-            action("point", "Au point de la carte", "Va au point placé sur la carte (avec le véhicule)."),
-            action("garder", "Garder cette position", "Retient l'endroit où vous êtes, même après avoir quitté."),
-            action("revenir", "Revenir à la position gardée", "Retourne à l'endroit retenu (avec le véhicule).")
+            action("waypoint", "To the map waypoint", "Goes to the waypoint set on the map (with your vehicle)."),
+            action("save_position", "Save this position", "Remembers where you are, even after quitting."),
+            action("go_back", "Go to the saved position", "Goes back to the saved place (with your vehicle).")
         ],
-        "argent" => [
-            info("liquide", "Argent liquide", "Ce que le jeu affiche (trouvé en mémoire au premier passage)."),
-            action("argent_1000", "+1 000 $", ""),
-            action("argent_10000", "+10 000 $", ""),
-            action("argent_100000", "+100 000 $", ""),
-            action("argent_moins", "-1 000 $", "")
+        "money" => [
+            info("cash", "Cash", "What the game shows (found in memory the first time)."),
+            action("money_1000", "+$1,000", ""),
+            action("money_10000", "+$10,000", ""),
+            action("money_100000", "+$100,000", ""),
+            action("money_minus", "-$1,000", "")
         ],
         _ => []
     }
 }
 
-/// La valeur affichée à droite d'un réglage ou d'une info.
-fn valeur(id) {
+/// The value shown on the right of a setting or an info line.
+fn value(id) {
     switch id {
-        "heure" => {
+        "hour" => {
             let h = native_int("GET_CLOCK_HOURS");
-            `${h} h`
+            `${h}:00`
         }
-        "meteo" => {
-            this.charger_meteos();
-            if this.meteos.is_empty() { "?" } else {
-                let i = if this.meteo_i >= 0 { this.meteo_i } else { weather_now() };
-                if i < 0 || i >= this.meteos.len() { "?" } else { this.nom_meteo(this.meteos[i], i) }
+        "weather" => {
+            this.load_weathers();
+            if this.weather_list.is_empty() { "?" } else {
+                let i = if this.weather_i >= 0 { this.weather_i } else { weather_now() };
+                if i < 0 || i >= this.weather_list.len() { "?" } else { this.weather_name(this.weather_list[i], i) }
             }
         }
-        "liquide" => {
+        "cash" => {
             let m = money();
-            if m < 0 { "recherche..." } else { `${m} $` }
+            if m < 0 { "searching..." } else { `$${m}` }
         }
         _ => ""
     }
 }
 
 // ---------------------------------------------------------------------
-//  Le clavier et la manette
+//  Keyboard and controller
 // ---------------------------------------------------------------------
 
-/// Une des touches vient d'être appuyée, ou est tenue (répétition).
-fn repete(nom, touches) {
+/// One of the keys was just pressed, or is held (key repeat).
+fn repeat_key(name, keys) {
     let t = seconds();
-    for k in touches {
+    for k in keys {
         if key_pressed(k) {
-            this.rep[nom] = t + 0.35;
+            this.rep[name] = t + 0.35;
             return true;
         }
     }
-    let tenue = false;
-    for k in touches { if key_down(k) { tenue = true; } }
-    if tenue && nom in this.rep && t >= this.rep[nom] {
-        this.rep[nom] = t + 0.07;
+    let held = false;
+    for k in keys { if key_down(k) { held = true; } }
+    if held && name in this.rep && t >= this.rep[name] {
+        this.rep[name] = t + 0.07;
         return true;
     }
     false
 }
 
-fn appui(touches) {
-    for k in touches { if key_pressed(k) { return true; } }
+fn pressed_any(keys) {
+    for k in keys { if key_pressed(k) { return true; } }
     false
 }
 
-fn naviguer() {
-    let menu = this.pile[this.pile.len() - 1];
-    let liste = entrees(menu);
-    let n = liste.len();
+fn navigate() {
+    let menu = this.stack[this.stack.len() - 1];
+    let list = entries(menu);
+    let n = list.len();
     if n == 0 { return; }
-    let i = if menu in this.choix { this.choix[menu] } else { 0 };
-    if this.repete("haut", ["HAUT", "PAD_UP"]) { i = (i + n - 1) % n; }
-    if this.repete("bas", ["BAS", "PAD_DOWN"]) { i = (i + 1) % n; }
-    this.choix[menu] = i;
-    let e = liste[i];
-    if e.k == "reglage" {
-        if this.repete("gauche", ["GAUCHE", "PAD_LEFT"]) { this.regler(e.id, -1); }
-        if this.repete("droite", ["DROITE", "PAD_RIGHT"]) { this.regler(e.id, 1); }
+    let i = if menu in this.selected { this.selected[menu] } else { 0 };
+    if this.repeat_key("up", ["UP", "PAD_UP"]) { i = (i + n - 1) % n; }
+    if this.repeat_key("down", ["DOWN", "PAD_DOWN"]) { i = (i + 1) % n; }
+    this.selected[menu] = i;
+    let e = list[i];
+    if e.kind == "setting" {
+        if this.repeat_key("left", ["LEFT", "PAD_LEFT"]) { this.adjust(e.id, -1); }
+        if this.repeat_key("right", ["RIGHT", "PAD_RIGHT"]) { this.adjust(e.id, 1); }
     }
-    if this.appui(["ENTREE", "PAD_A"]) {
-        switch e.k {
-            "menu" => { this.pile.push(e.id); }
-            "bascule" => {
+    if this.pressed_any(["ENTER", "PAD_A"]) {
+        switch e.kind {
+            "menu" => { this.stack.push(e.id); }
+            "toggle" => {
                 this.opt[e.id] = !this.opt[e.id];
-                this.garder();
-                notify(`${e.nom} : ${if this.opt[e.id] { "activé" } else { "désactivé" }}`);
+                this.save();
+                notify(`${e.name}: ${if this.opt[e.id] { "on" } else { "off" }}`);
             }
-            "action" => { this.agir(e.id); }
-            "reglage" => { this.regler(e.id, 1); }
+            "action" => { this.do_action(e.id); }
+            "setting" => { this.adjust(e.id, 1); }
             _ => {}
         }
     }
-    if this.appui(["BACKSPACE", "ECHAP", "PAD_B"]) {
-        if this.pile.len() > 1 { this.pile.pop(); } else { this.ouvert = false; }
+    if this.pressed_any(["BACKSPACE", "ESC", "PAD_B"]) {
+        if this.stack.len() > 1 { this.stack.pop(); } else { this.open = false; }
     }
 }
 
 // ---------------------------------------------------------------------
-//  Le dessin
+//  Drawing
 // ---------------------------------------------------------------------
 
-fn dessiner() {
-    let rose = "#e84a8f";
+fn draw_menu() {
+    let pink = "#e84a8f";
     let x = 0.025;
-    let l = 0.215;
+    let w = 0.215;
     let y = 0.07;
-    let rang = 0.034;
-    let visibles = 10;
+    let row = 0.034;
+    let visible = 10;
 
-    let menu = this.pile[this.pile.len() - 1];
-    let liste = entrees(menu);
-    let n = liste.len();
-    let i = if menu in this.choix { this.choix[menu] } else { 0 };
+    let menu = this.stack[this.stack.len() - 1];
+    let list = entries(menu);
+    let n = list.len();
+    let i = if menu in this.selected { this.selected[menu] } else { 0 };
 
-    // L'en-tête.
-    draw_rect(x, y, l, 0.075, rose);
-    draw_rect(x, y + 0.069, l, 0.006, "#b3306a");
-    draw_text("TRAINER", x + l / 2.0, y + 0.012, #{ taille: 44, alignement: "centre" });
+    // The header.
+    draw_rect(x, y, w, 0.075, pink);
+    draw_rect(x, y + 0.069, w, 0.006, "#b3306a");
+    draw_text("TRAINER", x + w / 2.0, y + 0.012, #{ size: 44, align: "center" });
     y += 0.075;
 
-    // La barre du menu : son nom, la position.
-    draw_rect(x, y, l, 0.032, "#000000eb");
-    draw_text(titre(menu).to_upper(), x + 0.008, y + 0.006, #{ taille: 17, couleur: rose, ombre: false });
-    draw_text(`${i + 1} / ${n}`, x + l - 0.008, y + 0.006, #{ taille: 17, couleur: "#9aa0a6", alignement: "droite", ombre: false });
+    // The menu bar: its name, the position.
+    draw_rect(x, y, w, 0.032, "#000000eb");
+    draw_text(title(menu).to_upper(), x + 0.008, y + 0.006, #{ size: 17, color: pink, shadow: false });
+    draw_text(`${i + 1} / ${n}`, x + w - 0.008, y + 0.006, #{ size: 17, color: "#9aa0a6", align: "right", shadow: false });
     y += 0.032;
 
-    // Les lignes, avec défilement.
-    let debut = if menu in this.debut { this.debut[menu] } else { 0 };
-    if i < debut { debut = i; }
-    if i >= debut + visibles { debut = i - visibles + 1; }
-    this.debut[menu] = debut;
-    let fin = if n < debut + visibles { n } else { debut + visibles };
-    for j in debut..fin {
-        let e = liste[j];
-        let actif = j == i;
+    // The rows, scrolling.
+    let first = if menu in this.first { this.first[menu] } else { 0 };
+    if i < first { first = i; }
+    if i >= first + visible { first = i - visible + 1; }
+    this.first[menu] = first;
+    let last = if n < first + visible { n } else { first + visible };
+    for j in first..last {
+        let e = list[j];
+        let current = j == i;
         let ty = y + 0.0055;
-        draw_rect(x, y, l, rang, if actif { "#f2f2f2f2" } else { "#0d1117d9" });
-        if actif { draw_rect(x, y, 0.003, rang, rose); }
-        let texte = if actif { "#0d1117" } else { "#f2f2f2" };
-        draw_text(e.nom, x + 0.010, ty, #{ taille: 19, couleur: texte, ombre: false });
-        let droite = x + l - 0.008;
-        switch e.k {
-            "menu" => { draw_text("›", droite, ty - 0.003, #{ taille: 24, couleur: texte, alignement: "droite", ombre: false }); }
-            "bascule" => { this.interrupteur(droite, y + rang / 2.0, this.opt[e.id]); }
-            "reglage" => {
-                let v = this.valeur(e.id);
-                let t = if actif { `‹  ${v}  ›` } else { v };
-                draw_text(t, droite, ty, #{ taille: 18, couleur: if actif { "#0d1117" } else { "#c9ccd1" }, alignement: "droite", ombre: false });
+        draw_rect(x, y, w, row, if current { "#f2f2f2f2" } else { "#0d1117d9" });
+        if current { draw_rect(x, y, 0.003, row, pink); }
+        let ink = if current { "#0d1117" } else { "#f2f2f2" };
+        draw_text(e.name, x + 0.010, ty, #{ size: 19, color: ink, shadow: false });
+        let right = x + w - 0.008;
+        switch e.kind {
+            "menu" => { draw_text("›", right, ty - 0.003, #{ size: 24, color: ink, align: "right", shadow: false }); }
+            "toggle" => { this.switch_widget(right, y + row / 2.0, this.opt[e.id]); }
+            "setting" => {
+                let v = this.value(e.id);
+                let t = if current { `‹  ${v}  ›` } else { v };
+                draw_text(t, right, ty, #{ size: 18, color: if current { "#0d1117" } else { "#c9ccd1" }, align: "right", shadow: false });
             }
             "info" => {
-                draw_text(this.valeur(e.id), droite, ty, #{ taille: 18, couleur: if actif { "#0d1117" } else { "#c9ccd1" }, alignement: "droite", ombre: false });
+                draw_text(this.value(e.id), right, ty, #{ size: 18, color: if current { "#0d1117" } else { "#c9ccd1" }, align: "right", shadow: false });
             }
             _ => {}
         }
-        y += rang;
+        y += row;
     }
 
-    // Ce qui dépasse.
-    if n > visibles {
-        draw_rect(x, y, l, 0.02, "#000000d9");
-        let haut = if debut > 0 { "▲" } else { " " };
-        let bas = if fin < n { "▼" } else { " " };
-        draw_text(`${haut}  ${bas}`, x + l / 2.0, y + 0.002, #{ taille: 13, couleur: "#9aa0a6", alignement: "centre", ombre: false });
+    // What is off screen.
+    if n > visible {
+        draw_rect(x, y, w, 0.02, "#000000d9");
+        let up = if first > 0 { "▲" } else { " " };
+        let down = if last < n { "▼" } else { " " };
+        draw_text(`${up}  ${down}`, x + w / 2.0, y + 0.002, #{ size: 13, color: "#9aa0a6", align: "center", shadow: false });
         y += 0.02;
     }
 
-    // La description et les touches.
-    let desc = liste[i].desc;
+    // The description and the keys.
+    let desc = list[i].desc;
     y += 0.004;
-    draw_rect(x, y, l, 0.002, rose);
-    draw_rect(x, y + 0.002, l, 0.048, "#000000d9");
+    draw_rect(x, y, w, 0.002, pink);
+    draw_rect(x, y + 0.002, w, 0.048, "#000000d9");
     if desc != "" {
-        draw_text(desc, x + 0.008, y + 0.008, #{ taille: 15, couleur: "#c9ccd1", ombre: false });
+        draw_text(desc, x + 0.008, y + 0.008, #{ size: 15, color: "#c9ccd1", shadow: false });
     }
-    draw_text("Entrée / A : valider   Retour / B : revenir", x + 0.008, y + 0.029, #{ taille: 13, couleur: "#6e757c", ombre: false });
+    draw_text("Enter / A: select   Backspace / B: back", x + 0.008, y + 0.029, #{ size: 13, color: "#6e757c", shadow: false });
 }
 
-/// Un interrupteur dont le bord droit est `droite`, centré sur `cy`.
-fn interrupteur(droite, cy, on) {
+/// A switch whose right edge is `right`, centred on `cy`.
+fn switch_widget(right, cy, on) {
     let w = 0.024;
     let h = 0.018;
-    let x = droite - w;
+    let x = right - w;
     let y = cy - h / 2.0;
     draw_rect(x, y, w, h, if on { "#3ecf8e" } else { "#5a5f66" });
     let kw = 0.009;
@@ -336,37 +336,37 @@ fn interrupteur(droite, cy, on) {
 }
 
 // ---------------------------------------------------------------------
-//  Ce que font les entrées
+//  What the entries do
 // ---------------------------------------------------------------------
 
-fn garder() {
+fn save() {
     let d = #{ options: this.opt };
-    if this.place != () { d.place = [this.place.x, this.place.y, this.place.z]; }
+    if this.saved != () { d.position = [this.saved.x, this.saved.y, this.saved.z]; }
     save_data(d);
 }
 
-fn agir(id) {
+fn do_action(id) {
     let ped = player();
     switch id {
-        "tout_couper" => {
+        "all_off" => {
             for k in this.opt.keys() { this.opt[k] = false; }
-            this.garder();
-            notify("Toutes les options sont coupées");
+            this.save();
+            notify("Every option is off");
         }
-        "soigner" => { notify(if heal() { "Santé au maximum" } else { "Santé introuvable (build inconnue ?)" }); }
-        "armure" => { native("SET_PED_ARMOUR", [ped, 100]); notify("Armure pleine"); }
-        "recherche" => { native("CLEAR_PLAYER_WANTED_LEVEL", [ped]); notify("Recherche effacée"); }
-        "reparer" => {
+        "heal" => { notify(if heal() { "Health at maximum" } else { "Health not found (unknown build?)" }); }
+        "armour" => { native("SET_PED_ARMOUR", [ped, 100]); notify("Full armour"); }
+        "clear_wanted" => { native("CLEAR_PLAYER_WANTED_LEVEL", [ped]); notify("Wanted level cleared"); }
+        "repair" => {
             let v = last_vehicle();
-            if v == () { notify("Pas de véhicule"); } else { native("SET_VEHICLE_FIXED", [v]); notify("Véhicule réparé"); }
+            if v == () { notify("No vehicle"); } else { native("SET_VEHICLE_FIXED", [v]); notify("Vehicle repaired"); }
         }
-        "redresser" => {
+        "flip" => {
             let v = last_vehicle();
-            if v == () { notify("Pas de véhicule"); } else { native("SET_VEHICLE_ON_GROUND_PROPERLY", [v, 0, 0, 0]); }
+            if v == () { notify("No vehicle"); } else { native("SET_VEHICLE_ON_GROUND_PROPERLY", [v, 0, 0, 0]); }
         }
         "boost" => {
             let v = vehicle();
-            if v == () { notify("Pas dans un véhicule"); } else {
+            if v == () { notify("Not in a vehicle"); } else {
                 let s = native_float("GET_ENTITY_SPEED", [v]);
                 let to = if s < 0.0 { 15.0 } else { s + 15.0 };
                 if to > 90.0 { to = 90.0; }
@@ -374,170 +374,170 @@ fn agir(id) {
                 native("SET_VEHICLE_FORWARD_SPEED", [v, to, 0]);
             }
         }
-        "point" => { this.teleport_point(ped); }
-        "garder" => {
-            this.place = native_vec3("GET_ENTITY_COORDS", [ped, false]);
-            this.garder();
-            notify(`Position gardée ${this.place}`);
+        "waypoint" => { this.teleport_waypoint(ped); }
+        "save_position" => {
+            this.saved = native_vec3("GET_ENTITY_COORDS", [ped, false]);
+            this.save();
+            notify(`Position saved ${this.saved}`);
         }
-        "revenir" => {
-            if this.place == () { notify("Aucune position gardée"); } else {
+        "go_back" => {
+            if this.saved == () { notify("No saved position"); } else {
                 let v = vehicle();
-                this.placer(if v == () { ped } else { v }, this.place);
+                this.place_at(if v == () { ped } else { v }, this.saved);
             }
         }
-        "argent_1000" => { this.argent(1000); }
-        "argent_10000" => { this.argent(10000); }
-        "argent_100000" => { this.argent(100000); }
-        "argent_moins" => { this.argent(-1000); }
+        "money_1000" => { this.add_money(1000); }
+        "money_10000" => { this.add_money(10000); }
+        "money_100000" => { this.add_money(100000); }
+        "money_minus" => { this.add_money(-1000); }
         _ => {}
     }
 }
 
-fn argent(n) {
-    if give_money(n) { notify(if n > 0 { `+${n} $` } else { `${n} $` }); }
-    else { money(); notify("Argent pas encore trouvé : réessayez dans quelques secondes"); }
+fn add_money(n) {
+    if give_money(n) { notify(if n > 0 { `+$${n}` } else { `-$${-n}` }); }
+    else { money(); notify("Money not found yet: try again in a few seconds"); }
 }
 
-fn regler(id, sens) {
+fn adjust(id, step) {
     switch id {
-        "heure" => { native("ADD_TO_CLOCK_TIME", [(sens + 24) % 24, 0, 0]); }
-        "meteo" => {
-            this.charger_meteos();
-            let n = this.meteos.len();
-            if n == 0 { notify("Liste des météos introuvable"); return; }
-            let i = if this.meteo_i >= 0 { this.meteo_i } else { weather_now() };
-            if i < 0 || i >= n { i = 0; } else { i = (i + n + sens) % n; }
-            this.meteo_i = i;
-            native("SET_WEATHER_TYPE", [this.meteos[i], 1, 1, 0, 0.0, 0, 0]);
+        "hour" => { native("ADD_TO_CLOCK_TIME", [(step + 24) % 24, 0, 0]); }
+        "weather" => {
+            this.load_weathers();
+            let n = this.weather_list.len();
+            if n == 0 { notify("Weather list not found"); return; }
+            let i = if this.weather_i >= 0 { this.weather_i } else { weather_now() };
+            if i < 0 || i >= n { i = 0; } else { i = (i + n + step) % n; }
+            this.weather_i = i;
+            native("SET_WEATHER_TYPE", [this.weather_list[i], 1, 1, 0, 0.0, 0, 0]);
         }
         _ => {}
     }
 }
 
-fn charger_meteos() {
-    if this.meteos.is_empty() { this.meteos = weathers(); }
+fn load_weathers() {
+    if this.weather_list.is_empty() { this.weather_list = weathers(); }
 }
 
-fn nom_meteo(hash, i) {
+fn weather_name(hash, i) {
     let k = `${hash}`;
-    if k in this.noms_meteo { this.noms_meteo[k] } else { `Météo ${i + 1}` }
+    if k in this.weather_names { this.weather_names[k] } else { `Weather ${i + 1}` }
 }
 
 // ---------------------------------------------------------------------
-//  Les options, appliquées chaque seconde (et tout de suite si elles
-//  changent) ; une option coupée est défaite une fois.
+//  The options, applied every second (and at once when they change);
+//  an option switched off is undone once.
 // ---------------------------------------------------------------------
 
-fn appliquer(force) {
-    let change = false;
-    for k in this.opt.keys() { if this.opt[k] != this.fait[k] { change = true; } }
-    if !force && !change && seconds() - this.dernier < 1.0 { return; }
-    this.dernier = seconds();
+fn apply(force) {
+    let changed = false;
+    for k in this.opt.keys() { if this.opt[k] != this.done[k] { changed = true; } }
+    if !force && !changed && seconds() - this.last_apply < 1.0 { return; }
+    this.last_apply = seconds();
     let ped = player();
     if !ped.valid { return; }
     let o = this.opt;
-    let f = this.fait;
+    let f = this.done;
 
-    if o.invincible || f.invincible { native("SET_ENTITY_INVINCIBLE", [ped, o.invincible]); }
-    if o.endurance { native("_RESTORE_PED_STAMINA", [ped, 100.0]); }
-    if o.munitions || f.munitions { native("SET_PED_INFINITE_AMMO_CLIP", [ped, o.munitions]); }
+    if o.god_mode || f.god_mode { native("SET_ENTITY_INVINCIBLE", [ped, o.god_mode]); }
+    if o.stamina { native("_RESTORE_PED_STAMINA", [ped, 100.0]); }
+    if o.ammo || f.ammo { native("SET_PED_INFINITE_AMMO_CLIP", [ped, o.ammo]); }
     if o.invisible || f.invisible { native("SET_ENTITY_VISIBLE", [ped, !o.invisible]); }
-    if o.ignore || f.ignore {
-        native("SET_POLICE_IGNORE_PLAYER", [ped, o.ignore]);
-        native("SET_EVERYONE_IGNORE_PLAYER", [ped, o.ignore]);
+    if o.ignored || f.ignored {
+        native("SET_POLICE_IGNORE_PLAYER", [ped, o.ignored]);
+        native("SET_EVERYONE_IGNORE_PLAYER", [ped, o.ignored]);
     }
-    if o.police {
+    if o.no_police {
         let max = native_int("GET_MAX_WANTED_LEVEL");
-        if this.max_recherche == () { this.max_recherche = max; }
+        if this.max_wanted == () { this.max_wanted = max; }
         if max != 0 { native("SET_MAX_WANTED_LEVEL", [0]); }
         if native_int("GET_PLAYER_WANTED_LEVEL", [ped]) > 0 { native("CLEAR_PLAYER_WANTED_LEVEL", [ped]); }
-    } else if this.max_recherche != () {
-        let m = this.max_recherche;
+    } else if this.max_wanted != () {
+        let m = this.max_wanted;
         native("SET_MAX_WANTED_LEVEL", [if m >= 1 && m <= 10 { m } else { 5 }]);
-        this.max_recherche = ();
+        this.max_wanted = ();
     }
 
-    // Le véhicule où l'on est, indestructible ; le précédent rendu.
+    // The vehicle you are in, indestructible; the previous one given back.
     let v = vehicle();
-    if o.auto_invincible {
+    if o.car_god {
         if v != () {
-            if this.auto != () && this.auto != v { this.proteger(this.auto, false); }
-            this.proteger(v, true);
-            this.auto = v;
+            if this.car != () && this.car != v { this.protect(this.car, false); }
+            this.protect(v, true);
+            this.car = v;
         }
-    } else if this.auto != () {
-        this.proteger(this.auto, false);
-        this.auto = ();
+    } else if this.car != () {
+        this.protect(this.car, false);
+        this.car = ();
     }
-    if o.vitesse {
+    if o.top_speed {
         if v != () {
-            if this.auto_rapide != () && this.auto_rapide != v { native("MODIFY_VEHICLE_TOP_SPEED", [this.auto_rapide, 0.0]); }
+            if this.fast_car != () && this.fast_car != v { native("MODIFY_VEHICLE_TOP_SPEED", [this.fast_car, 0.0]); }
             native("MODIFY_VEHICLE_TOP_SPEED", [v, 100.0]);
-            this.auto_rapide = v;
+            this.fast_car = v;
         }
-    } else if this.auto_rapide != () {
-        native("MODIFY_VEHICLE_TOP_SPEED", [this.auto_rapide, 0.0]);
-        this.auto_rapide = ();
+    } else if this.fast_car != () {
+        native("MODIFY_VEHICLE_TOP_SPEED", [this.fast_car, 0.0]);
+        this.fast_car = ();
     }
 
-    if o.heure_figee || f.heure_figee { native("PAUSE_CLOCK", [o.heure_figee]); }
-    if o.ralenti || f.ralenti { native("SET_TIME_SCALE", [if o.ralenti { 0.4 } else { 1.0 }]); }
+    if o.freeze_clock || f.freeze_clock { native("PAUSE_CLOCK", [o.freeze_clock]); }
+    if o.slow_motion || f.slow_motion { native("SET_TIME_SCALE", [if o.slow_motion { 0.4 } else { 1.0 }]); }
 
-    this.fait = o;
+    this.done = o;
 }
 
-fn proteger(v, on) {
+fn protect(v, on) {
     native("SET_ENTITY_INVINCIBLE", [v, on]);
     native("SET_VEHICLE_CAN_BE_VISIBLY_DAMAGED", [v, !on]);
     native("SET_VEHICLE_TYRES_CAN_BURST", [v, !on]);
 }
 
 // ---------------------------------------------------------------------
-//  La téléportation : si le sol n'est pas encore chargé sous le point,
-//  le joueur attend figé en hauteur (8 s au plus), puis est posé dessus.
+//  Teleport: if the ground under the waypoint is not loaded yet, the
+//  player waits frozen up in the air (8 s at most), then is put on it.
 // ---------------------------------------------------------------------
 
-fn sol(x, y) {
+fn ground(x, y) {
     let z = out();
-    let normale = out();
-    if native_bool("GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD", [vec3(x, y, 1000.0), z, normale]) { z.float() } else { () }
+    let normal = out();
+    if native_bool("GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD", [vec3(x, y, 1000.0), z, normal]) { z.float() } else { () }
 }
 
-fn placer(e, p) {
+fn place_at(e, p) {
     native("SET_ENTITY_COORDS_NO_OFFSET", [e, p, false, false, false, 0.0]);
 }
 
-fn teleport_point(ped) {
-    if !native_bool("IS_WAYPOINT_ACTIVE") { notify("Aucun point sur la carte"); return; }
+fn teleport_waypoint(ped) {
+    if !native_bool("IS_WAYPOINT_ACTIVE") { notify("No waypoint on the map"); return; }
     let w = native_vec3("_GET_ACTIVE_WAYPOINT_COORDS");
     let v = vehicle();
     let e = if v == () { ped } else { v };
     if this.tp != () { native("FREEZE_ENTITY_POSITION", [this.tp.e, false]); }
-    let z = this.sol(w.x, w.y);
+    let z = this.ground(w.x, w.y);
     if z != () {
-        this.placer(e, vec3(w.x, w.y, z + 1.0));
+        this.place_at(e, vec3(w.x, w.y, z + 1.0));
         this.tp = ();
     } else {
-        let depart = native_vec3("GET_ENTITY_COORDS", [e, false]);
-        this.placer(e, vec3(w.x, w.y, 500.0));
+        let from = native_vec3("GET_ENTITY_COORDS", [e, false]);
+        this.place_at(e, vec3(w.x, w.y, 500.0));
         native("FREEZE_ENTITY_POSITION", [e, true]);
-        this.tp = #{ e: e, x: w.x, y: w.y, depart: depart, depuis: seconds() };
+        this.tp = #{ e: e, x: w.x, y: w.y, from: from, since: seconds() };
     }
 }
 
-fn teleport_suite() {
+fn teleport_step() {
     if this.tp == () { return; }
     let t = this.tp;
-    let z = this.sol(t.x, t.y);
+    let z = this.ground(t.x, t.y);
     if z != () {
         native("FREEZE_ENTITY_POSITION", [t.e, false]);
-        this.placer(t.e, vec3(t.x, t.y, z + 1.0));
+        this.place_at(t.e, vec3(t.x, t.y, z + 1.0));
         this.tp = ();
-    } else if seconds() - t.depuis > 8.0 {
+    } else if seconds() - t.since > 8.0 {
         native("FREEZE_ENTITY_POSITION", [t.e, false]);
-        this.placer(t.e, t.depart);
+        this.place_at(t.e, t.from);
         this.tp = ();
-        notify("Pas de sol trouvé sous le point : retour au départ");
+        notify("No ground found under the waypoint: back to the start");
     }
 }

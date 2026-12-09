@@ -1,16 +1,16 @@
-//! Les natives du jeu : trouvées dans son code, appelées sans faire planter.
+//! The game's natives: found in its code, called without crashing it.
 //!
-//! Le jeu n'a pas de table de noms : chaque fonction (handler) d'une native
-//! commence par `cmp dword [rcx+10h], 0` (le nombre d'arguments) suivi d'un
-//! `js` vers un bloc froid qui, pour un nombre négatif, écrit l'identifiant
-//! 64 bits de la native avec `mov r64, imm64`. En relisant cet identifiant
-//! dans chaque fonction listée par la table des exceptions, chaque native
-//! est liée sans aucune adresse écrite en dur (méthode de ViceHook ; larp
-//! faisait de même). Un identifiant trouvé deux fois n'est jamais appelé.
+//! The game has no name table: every native's function (handler) starts
+//! with `cmp dword [rcx+10h], 0` (the argument count) followed by a `js`
+//! to a cold block that, for a negative count, writes the native's 64-bit
+//! id with `mov r64, imm64`. Reading that id back from every function in
+//! the exception table binds each native with no hard-coded address
+//! (ViceHook's method; larp did the same). An id found twice is never
+//! called.
 //!
-//! Un appel passe par `rh_call_guarded` (`guard.c`) : une faute dans le jeu
-//! est rattrapée, notée une fois par native, et l'appel rend une erreur au
-//! lieu de tuer le jeu.
+//! A call goes through `rh_call_guarded` (`guard.c`): a fault in the game
+//! is caught, logged once per native, and the call returns an error
+//! instead of killing the game.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -19,15 +19,15 @@ use std::sync::{Mutex, OnceLock};
 
 use crate::image;
 
-/// Le contexte qu'un handler reçoit dans rcx.
+/// The context a handler receives in rcx.
 #[repr(C)]
 pub struct Context {
     pub args: *mut u64,
     pub ret: *mut u64,
-    /// Le nombre de cases d'arguments ; négatif, le handler écrit son id.
+    /// The number of argument slots; when negative, the handler writes its id.
     pub argc: i32,
     pub retc: i32,
-    /// Ce que certains handlers pourraient lire au-delà : des zéros.
+    /// What some handlers might read past the end: zeros.
     pub rest: [u64; 13],
 }
 
@@ -37,36 +37,36 @@ unsafe extern "C" {
     fn rh_call_guarded(handler: Handler, context: *mut Context) -> u32;
 }
 
-/// Les cases d'arguments au plus.
+/// The most argument slots.
 pub const MAX_ARGS: usize = 32;
 
-/// Les handlers trouvés : id -> adresse.
+/// The handlers found: id -> address.
 static HANDLERS: OnceLock<HashMap<u64, usize>> = OnceLock::new();
-/// Les ids trouvés deux fois (jamais appelés).
+/// The ids found twice (never called).
 static TWICE: OnceLock<HashSet<u64>> = OnceLock::new();
-/// Les natives qu'un crochet de RhaiHook détourne : ce que nos propres
-/// appels prennent à la place (la fonction d'origine).
+/// The natives a RhaiHook hook redirects: what our own calls use instead
+/// (the original function).
 static OVERRIDES: Mutex<Vec<(u64, usize)>> = Mutex::new(Vec::new());
-/// Les natives déjà signalées comme fautives.
+/// The natives already logged as faulting.
 static WARNED: Mutex<Vec<u64>> = Mutex::new(Vec::new());
-/// La dernière faute (0 : le dernier appel est revenu).
+/// The last fault (0: the last call returned).
 static LAST_FAULT: AtomicUsize = AtomicUsize::new(0);
 
-/// Ce qu'un appel n'a pas pu faire.
+/// What a call could not do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CallError {
-    /// Pas de native de cet id dans ce jeu.
+    /// No native with this id in this game.
     Missing,
-    /// L'id est porté par deux fonctions.
+    /// The id is carried by two functions.
     Ambiguous,
-    /// Trop d'arguments.
+    /// Too many arguments.
     TooMany,
-    /// Le jeu a fait une faute (son code d'exception).
+    /// The game faulted (its exception code).
     Fault(u32),
 }
 
-/// Lit les handlers de l'image `image` (chargée à `base`) : id -> adresse
-/// relative, et les ids vus deux fois.
+/// Reads the handlers of `image` (loaded at `base`): id -> relative
+/// address, and the ids seen twice.
 pub fn scan(image: &[u8]) -> (HashMap<u64, usize>, HashSet<u64>) {
     const EXCEPTION: usize = 3;
     let mut found: HashMap<u64, usize> = HashMap::new();
@@ -95,12 +95,12 @@ pub fn scan(image: &[u8]) -> (HashMap<u64, usize>, HashSet<u64>) {
     (found, twice)
 }
 
-/// L'id de la native dont le handler est à `begin..end`, si c'en est un.
+/// The id of the native whose handler spans `begin..end`, if it is one.
 fn handler_id(image: &[u8], begin: usize, end: usize, t0: usize, t1: usize) -> Option<u64> {
     let f = &image[begin..end];
     let len = f.len().min(0x50);
     let o = (0..len.saturating_sub(3)).find(|&o| f[o..o + 4] == [0x83, 0x79, 0x10, 0x00])?;
-    // Le `js` qui suit : court (78 rel8) ou long (0F 88 rel32).
+    // The `js` that follows: short (78 rel8) or long (0F 88 rel32).
     let mut target = None;
     for k in o + 4..(o + 16).min(f.len().saturating_sub(5)) {
         if f[k] == 0x78 {
@@ -124,12 +124,12 @@ fn handler_id(image: &[u8], begin: usize, end: usize, t0: usize, t1: usize) -> O
     })
 }
 
-/// Lie les natives de l'image chargée à `base` ; combien.
+/// Binds the natives of the image loaded at `base`; how many.
 ///
 /// # Safety
-/// `base` est l'image du jeu, chargée, de `size` octets.
+/// `base` is the game's image, loaded, of `size` bytes.
 pub unsafe fn bind(base: usize, size: usize) -> usize {
-    // SAFETY: la promesse de l'appelant.
+    // SAFETY: the caller's promise.
     let (found, twice) = scan(unsafe { image::bytes(base, size) });
     let count = found.len();
     let _ = HANDLERS.set(found.into_iter().map(|(id, rva)| (id, base + rva)).collect());
@@ -137,30 +137,30 @@ pub unsafe fn bind(base: usize, size: usize) -> usize {
     count
 }
 
-/// Combien d'ids sont portés par deux fonctions.
+/// How many ids are carried by two functions.
 pub fn twice_count() -> usize {
     TWICE.get().map_or(0, HashSet::len)
 }
 
-/// L'adresse du handler de `id` dans le jeu (avant tout crochet).
+/// The address of `id`'s handler in the game (before any hook).
 pub fn handler(id: u64) -> Option<usize> {
     HANDLERS.get()?.get(&id).copied()
 }
 
-/// Si la native `id` existe dans ce jeu.
+/// Whether the native `id` exists in this game.
 pub fn exists(id: u64) -> bool {
     handler(id).is_some()
 }
 
-/// Nos appels de `id` prennent `original` (la fonction d'origine d'une
-/// native que nous détournons).
+/// Our calls of `id` use `original` (the original function of a native
+/// we hook).
 pub fn set_override(id: u64, original: usize) {
     let mut o = OVERRIDES.lock().unwrap_or_else(|e| e.into_inner());
     o.retain(|e| e.0 != id);
     o.push((id, original));
 }
 
-/// Ce qu'un appel de `id` appelle.
+/// What a call of `id` calls.
 fn target(id: u64) -> Result<usize, CallError> {
     if let Some(&(_, a)) = OVERRIDES.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|e| e.0 == id) {
         return Ok(a);
@@ -171,25 +171,25 @@ fn target(id: u64) -> Result<usize, CallError> {
     handler(id).ok_or(CallError::Missing)
 }
 
-/// La dernière faute d'un appel (0 : revenu normalement).
+/// The last fault of a call (0: returned normally).
 pub fn last_fault() -> u32 {
     LAST_FAULT.load(Ordering::Relaxed) as u32
 }
 
-/// Appelle le handler `h` avec `args`, protégé : les quatre premières cases
-/// du résultat, ou le code de la faute.
+/// Calls the handler `h` with `args`, guarded: the first four slots of
+/// the result, or the fault's code.
 ///
 /// # Safety
-/// `h` est un handler de native (ou une fonction de même convention) ; le
-/// thread est dans le contexte d'un script du jeu ; les pointeurs passés
-/// dans `args` vivent jusqu'au retour.
+/// `h` is a native's handler (or a function with the same convention);
+/// the thread is in a game script's context; the pointers passed in
+/// `args` live until it returns.
 pub unsafe fn call_handler(h: usize, args: &[u64]) -> Result<[u64; 4], u32> {
     let mut slots = [0u64; MAX_ARGS];
     let n = args.len().min(MAX_ARGS);
     slots[..n].copy_from_slice(&args[..n]);
     let mut ret = [0u64; 16];
     let mut ctx = Context { args: slots.as_mut_ptr(), ret: ret.as_mut_ptr(), argc: n as i32, retc: 4, rest: [0; 13] };
-    // SAFETY: la promesse de l'appelant ; `ctx` et ses tampons vivent jusqu'au retour.
+    // SAFETY: the caller's promise; `ctx` and its buffers live until it returns.
     let code = unsafe { rh_call_guarded(std::mem::transmute::<usize, Handler>(h), &mut ctx) };
     if code != 0 {
         return Err(code);
@@ -197,17 +197,17 @@ pub unsafe fn call_handler(h: usize, args: &[u64]) -> Result<[u64; 4], u32> {
     Ok([ret[0], ret[1], ret[2], ret[3]])
 }
 
-/// Appelle la native `id`.
+/// Calls the native `id`.
 ///
 /// # Safety
-/// Comme [`call_handler`] : dans le contexte d'un script du jeu, les
-/// pointeurs des arguments vivants jusqu'au retour.
+/// Like [`call_handler`]: in a game script's context, the arguments'
+/// pointers alive until it returns.
 pub unsafe fn call(id: u64, args: &[u64]) -> Result<[u64; 4], CallError> {
     if args.len() > MAX_ARGS {
         return Err(CallError::TooMany);
     }
     let h = target(id)?;
-    // SAFETY: la promesse de l'appelant.
+    // SAFETY: the caller's promise.
     match unsafe { call_handler(h, args) } {
         Ok(r) => {
             LAST_FAULT.store(0, Ordering::Relaxed);
@@ -219,7 +219,7 @@ pub unsafe fn call(id: u64, args: &[u64]) -> Result<[u64; 4], CallError> {
             if !warned.contains(&id) {
                 warned.push(id);
                 drop(warned);
-                crate::log!("native {id:#018x} : faute {code:#010x} dans le jeu, appel annulé");
+                crate::log!("native {id:#018x}: fault {code:#010x} in the game, call cancelled");
             }
             Err(CallError::Fault(code))
         }
@@ -227,11 +227,11 @@ pub unsafe fn call(id: u64, args: &[u64]) -> Result<[u64; 4], CallError> {
 }
 
 // ---------------------------------------------------------------------------
-// Les noms
+// Names
 // ---------------------------------------------------------------------------
 
-/// Les natives que RhaiHook nomme lui-même (vérifiées sur 1.0.2.1), en plus
-/// de `natives.tsv`.
+/// The natives RhaiHook names itself (checked on 1.0.2.1), on top of
+/// `natives.tsv`.
 pub const BUILT_IN: &[(&str, u64)] = &[
     ("PLAYER_PED_ID", 0x6471_F11F_F69D_8A77),
     ("GET_FRAME_COUNT", 0x030E_FF3E_8820_56A7),
@@ -266,8 +266,8 @@ pub const BUILT_IN: &[(&str, u64)] = &[
     ("GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD", 0x9CE6_1954_D5D6_3565),
     ("SET_TIME_SCALE", 0xAF7A_B7A9_697D_509F),
     ("SET_WEATHER_TYPE", 0x01F6_A4A5_A6E8_B0E5),
-    // Vérifiées dans le dump des handlers de 1.0.2.1 (leurs noms sont
-    // portés par deux fonctions dans natives.tsv).
+    // Checked in the 1.0.2.1 handler dump (their names are carried by two
+    // functions in natives.tsv).
     ("HAS_MODEL_LOADED", 0x622A_2E49_ED7C_4747),
     ("REQUEST_MODEL", 0x9DB9_03CF_05D7_01C5),
     ("SET_MODEL_AS_NO_LONGER_NEEDED", 0xD742_B065_B526_9106),
@@ -281,8 +281,7 @@ pub const BUILT_IN: &[(&str, u64)] = &[
     ("SET_BLIP_SCALE", 0x84D0_5DA8_2C78_BBE9),
 ];
 
-/// Les noms des natives : le hash de chacun, et les noms que deux hashes
-/// portent.
+/// Native names: each one's hash, and the names two hashes carry.
 #[derive(Default)]
 pub struct Names {
     by_name: HashMap<String, u64>,
@@ -306,8 +305,8 @@ impl Names {
         }
     }
 
-    /// Les noms d'un `natives.tsv` (colonnes : le hash, l'espace de noms,
-    /// les noms séparés par `|`...), puis ceux de RhaiHook, qui priment.
+    /// The names of a `natives.tsv` (columns: the hash, the namespace, the
+    /// names separated by `|`...), then RhaiHook's own, which win.
     pub fn from_tsv(text: &str) -> Names {
         let mut names = Names::default();
         for line in text.lines().skip(1) {
@@ -318,7 +317,7 @@ impl Names {
                 names.add(name, hash);
             }
         }
-        // Les noms de RhaiHook, vérifiés sur le jeu, lèvent toute ambiguïté.
+        // RhaiHook's names, checked on the game, settle any ambiguity.
         for &(name, hash) in BUILT_IN {
             let upper = name.to_ascii_uppercase();
             names.shared.remove(&upper);
@@ -333,11 +332,11 @@ impl Names {
         self.by_name.len()
     }
 
-    /// Le hash de `name` (ou d'un `0x...`).
+    /// The hash of `name` (or of a `0x...`).
     pub fn resolve(&self, name: &str) -> Result<u64, String> {
         let t = name.trim();
         if let Some(hex) = t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
-            return u64::from_str_radix(hex, 16).map_err(|_| format!("hash « {t} » illisible"));
+            return u64::from_str_radix(hex, 16).map_err(|_| format!("unreadable hash \"{t}\""));
         }
         let upper = t.to_ascii_uppercase();
         let alt = match upper.strip_prefix('_') {
@@ -346,23 +345,23 @@ impl Names {
         };
         for n in [&upper, &alt] {
             if self.shared.contains(n) {
-                return Err(format!("le nom « {t} » est porté par plusieurs fonctions : donnez son hash (0x...)"));
+                return Err(format!("the name \"{t}\" is carried by several functions: give its hash (0x...)"));
             }
             if let Some(&hash) = self.by_name.get(n) {
                 return Ok(hash);
             }
         }
-        Err(format!("fonction du jeu « {t} » inconnue (cherchez son nom dans natives.tsv)"))
+        Err(format!("unknown game function \"{t}\" (look its name up in natives.tsv)"))
     }
 }
 
 static NAMES: OnceLock<Names> = OnceLock::new();
 
-/// Lit `natives.tsv` dans `dir` (s'il y est) ; combien de noms.
+/// Reads `natives.tsv` from `dir` (if it is there); how many names.
 pub fn load_names(dir: &Path) -> usize {
     let file = dir.join("natives.tsv");
     let text = std::fs::read_to_string(&file).unwrap_or_else(|e| {
-        crate::log!("pas de {} ({e}) : seuls les noms de RhaiHook sont connus", file.display());
+        crate::log!("no {} ({e}): only RhaiHook's own names are known", file.display());
         String::new()
     });
     let names = Names::from_tsv(&text);
@@ -371,7 +370,7 @@ pub fn load_names(dir: &Path) -> usize {
     n
 }
 
-/// Le hash de la native `name` (un nom, ou `0x...`).
+/// The hash of the native `name` (a name, or `0x...`).
 pub fn resolve(name: &str) -> Result<u64, String> {
     match NAMES.get() {
         Some(n) => n.resolve(name),
@@ -384,8 +383,8 @@ mod tests {
     use super::*;
     use crate::image::tests::fake_image;
 
-    /// Écrit un handler à `at` : `cmp dword [rcx+10h],0 ; js froid`, et le
-    /// bloc froid à `cold` : `mov rcx, id`.
+    /// Writes a handler at `at`: `cmp dword [rcx+10h],0 ; js cold`, and the
+    /// cold block at `cold`: `mov rcx, id`.
     fn put_handler(img: &mut [u8], at: usize, cold: usize, id: u64, long_js: bool) {
         img[at..at + 4].copy_from_slice(&[0x83, 0x79, 0x10, 0x00]);
         if long_js {
@@ -400,7 +399,7 @@ mod tests {
         img[cold + 2..cold + 10].copy_from_slice(&id.to_le_bytes());
     }
 
-    /// Ajoute une table des exceptions listant `funcs` (début, fin).
+    /// Adds an exception table listing `funcs` (start, end).
     fn put_exceptions(img: &mut [u8], funcs: &[(u32, u32)]) {
         let dir = 0x600;
         for (i, &(b, e)) in funcs.iter().enumerate() {
@@ -418,7 +417,7 @@ mod tests {
         let mut img = fake_image(0x3000, b"game_scarlett_master.pdb");
         put_handler(&mut img, 0x1000, 0x1020, 0x6471_F11F_F69D_8A77, false);
         put_handler(&mut img, 0x1100, 0x2000, 0x1111, true);
-        // une fonction qui n'est pas un handler
+        // a function that is not a handler
         img[0x1200..0x1210].copy_from_slice(&[0x90; 16]);
         put_exceptions(&mut img, &[(0x1000, 0x1040), (0x1100, 0x1140), (0x1200, 0x1240)]);
         let (found, twice) = scan(&img);
@@ -452,8 +451,8 @@ mod tests {
         assert_eq!(n.resolve("foo"), Ok(3));
         assert_eq!(n.resolve("BAR"), Ok(3));
         assert_eq!(n.resolve("_FOO"), Ok(3));
-        assert!(n.resolve("TWIN").unwrap_err().contains("plusieurs"));
-        // Un nom ambigu dans le fichier mais vérifié par RhaiHook passe.
+        assert!(n.resolve("TWIN").unwrap_err().contains("several"));
+        // A name ambiguous in the file but checked by RhaiHook goes through.
         assert_eq!(n.resolve("CREATE_PED"), Ok(0x0565_F19B_4871_29C6));
         assert_eq!(n.resolve("0x10"), Ok(0x10));
         assert!(n.resolve("NOPE").is_err());
@@ -464,20 +463,20 @@ mod tests {
         use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RESERVE, PAGE_EXECUTE_READWRITE, VirtualAlloc};
         // mov rax, [0] ; ret
         let code: [u8; 9] = [0x48, 0x8b, 0x04, 0x25, 0, 0, 0, 0, 0xc3];
-        // SAFETY: une page à nous, écrite puis exécutée.
+        // SAFETY: a page of ours, written then run.
         unsafe {
             let page = VirtualAlloc(std::ptr::null(), 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE) as *mut u8;
             std::ptr::copy_nonoverlapping(code.as_ptr(), page, code.len());
             assert_eq!(call_handler(page as usize, &[]), Err(0xC000_0005));
-            // ret seul : revient.
+            // a lone ret: returns.
             *page = 0xc3;
             assert_eq!(call_handler(page as usize, &[1, 2]), Ok([0; 4]));
         }
     }
 }
 
-/// Sur la vraie image (`RHAIHOOK_IMAGE` : le chemin d'une
-/// `larp-image-*.dll` du jeu) : `cargo test -- --ignored`.
+/// On the real image (`RHAIHOOK_IMAGE`: the path of one of the game's
+/// `larp-image-*.dll`): `cargo test -- --ignored`.
 #[cfg(test)]
 mod on_the_game {
     use super::*;
@@ -488,14 +487,14 @@ mod on_the_game {
         use windows_sys::Win32::System::LibraryLoader::{LOAD_LIBRARY_AS_IMAGE_RESOURCE, LoadLibraryExW};
         let Ok(path) = std::env::var("RHAIHOOK_IMAGE") else { return };
         let wide: Vec<u16> = path.encode_utf16().chain([0]).collect();
-        // SAFETY: l'image projetée en lecture seule, sans code exécuté.
+        // SAFETY: the image mapped read-only, no code run.
         let m = unsafe { LoadLibraryExW(wide.as_ptr(), std::ptr::null_mut(), LOAD_LIBRARY_AS_IMAGE_RESOURCE) } as usize;
-        assert_ne!(m, 0, "image non projetée");
-        // Les bits bas marquent une projection en ressource.
+        assert_ne!(m, 0, "image not mapped");
+        // The low bits mark a resource mapping.
         let base = m & !3;
-        // SAFETY: les en-têtes projetés.
+        // SAFETY: the mapped headers.
         let size = crate::image::size_of_image(unsafe { crate::image::bytes(base, 0x1000) }).unwrap();
-        // SAFETY: l'image projetée de `size` octets.
+        // SAFETY: the mapped image of `size` bytes.
         let img = unsafe { crate::image::bytes(base, size) };
         assert!(crate::image::names_game_pdb(img));
         println!("build {:?}", crate::image::build_of(img));
@@ -509,11 +508,11 @@ mod on_the_game {
             }
         }
         assert!(missing.is_empty(), "absentes (nom, en double) : {missing:?}");
-        // Le début de PLAYER_PED_ID se recopie (le crochet du tick).
+        // The start of PLAYER_PED_ID can be relocated (the tick's hook).
         let rva = found[&crate::tick::PLAYER_PED_ID];
         let n = crate::hook::copy_len(&img[rva..rva + 32], base + rva).expect("recopie");
-        println!("PLAYER_PED_ID : {n} octets recopiés, {:02x?}", &img[rva..rva + n]);
-        // Le code du jeu qui lit les météos est là où le trainer l'a relevé.
-        assert!(crate::game::weather_ok(base), "météos : code du jeu différent");
+        println!("PLAYER_PED_ID: {n} bytes relocated, {:02x?}", &img[rva..rva + n]);
+        // The game code that reads the weathers is where the trainer found it.
+        assert!(crate::game::weather_ok(base), "weathers: different game code");
     }
 }

@@ -8,8 +8,6 @@ JavaScript, and reload by themselves when you save them, even in game.
 Nothing to compile: one `.asi` file and one folder to drop in. A full
 trainer comes with it, written as a script.
 
-*Version française : [README.fr.md](README.fr.md).*
-
 ---
 
 ## Contents
@@ -57,12 +55,11 @@ No Visual C++ redistributable or other runtime is needed.
    RhaiHook\
      scripts\
        trainer.rhai
-       compteur-vitesse.rhai
-     scripts-coupes.txt
+       speedometer.rhai
+     disabled-scripts.txt
    LICENSE
    NOTICE.md
    README.md
-   README.fr.md
    ```
 
 3. **Copy** `RhaiHook.asi` and the `RhaiHook` folder into larp's `mods`
@@ -75,7 +72,7 @@ No Visual C++ redistributable or other runtime is needed.
        RhaiHook.asi          <- here
        RhaiHook\             <- and here
          scripts\
-         scripts-coupes.txt
+         disabled-scripts.txt
    ```
 
 4. *(Optional)* Put a `natives.tsv` in `Larp\mods\RhaiHook\` to call any
@@ -87,7 +84,7 @@ No Visual C++ redistributable or other runtime is needed.
    once.
 
 6. **Start the game** in windowed or borderless mode. Once you are in
-   play, a notification **"RhaiHook 0.1.0 prêt"** shows in the bottom left
+   play, a notification **"RhaiHook 0.1.0 ready"** shows in the bottom left
    corner.
 
 7. **Check the log** if anything is off: `Larp\mods\RhaiHook\RhaiHook.log`.
@@ -95,16 +92,13 @@ No Visual C++ redistributable or other runtime is needed.
 
    ```
    RhaiHook 0.1.0 (...\Larp\mods\RhaiHook.asi)
-   jeu : larp-image-....dll à 0x..., 176 Mo, build 1794606036
-   6820 natives liées (0 ids en double écartés)
-   tick branché sur PLAYER_PED_ID (jeu+0x4504480)
-   prêt
-   les scripts tournent dans le script du jeu 7 (...)
-   [trainer.rhai] démarré
+   game: larp-image-....dll at 0x..., 176 MB, build 1794606036
+   6820 natives bound (0 duplicate ids left out)
+   tick hooked on PLAYER_PED_ID (game+0x4504480)
+   ready
+   scripts run in game script 7 (...)
+   [trainer.rhai] started
    ```
-
-   (The log is in French. "natives liées": natives bound; "prêt": ready;
-   "les scripts tournent": scripts are running; "démarré": started.)
 
 **To uninstall**, delete `RhaiHook.asi` and the `RhaiHook` folder from
 `Larp\mods`.
@@ -125,23 +119,23 @@ keyboard, or **RB + D-pad left** on an Xbox controller.
 
 While the menu is open the game does not see your keys.
 
-What it does (the menu itself is in French):
+What it does:
 
-- **Joueur** (player): invincible, heal, full armour, infinite stamina,
+- **Player**: invincible, heal, full armour, infinite stamina,
   infinite ammo, invisible, ignored by everyone, no police, clear wanted
   level.
-- **Véhicule** (vehicle): indestructible, repair, flip back on its wheels,
+- **Vehicle**: indestructible, repair, flip back on its wheels,
   boost, top speed +100 %.
-- **Monde** (world): hour, freeze the clock, weather (the game's own list),
+- **World**: time, freeze time, weather (the game's own list),
   slow motion.
-- **Téléportation**: to the map waypoint (waits for the ground to load),
+- **Teleport**: to the map waypoint (waits for the ground to load),
   save a position, go back to it.
-- **Argent** (money): see the cash, add or take some.
+- **Money**: see the cash, add or take some.
 
 The options you switch on are kept between sessions
-(`Larp\mods\RhaiHook\scripts-donnees\trainer.json`) and undone when the
-script stops. To use other keys, change `this.touche`, `this.pad_tenu`
-and `this.pad_appui` at the top of `trainer.rhai`. Avoid F4 to F12: larp
+(`Larp\mods\RhaiHook\script-data\trainer.json`) and undone when the
+script stops. To use other keys, change `this.key`, `this.pad_hold`
+and `this.pad_press` at the top of `trainer.rhai`. Avoid F4 to F12: larp
 uses them.
 
 ---
@@ -156,7 +150,7 @@ uses them.
   (`stop()`) and the new one started.
 - **Removing** a script: delete the file (it is stopped first).
 - **Switching a script off** without deleting it: write its file name, one
-  per line, in `Larp\mods\RhaiHook\scripts-coupes.txt` (read at start).
+  per line, in `Larp\mods\RhaiHook\disabled-scripts.txt` (read at start).
 - **A script with an error** stops on its own: a notification tells you,
   and `RhaiHook.log` gives the details (file, line, message). Fix the file
   and save it to start it again. An endless loop is stopped too.
@@ -316,8 +310,7 @@ Keys: letters and digits (`"A"`, `"7"`), `"F1"`-`"F24"`, `"NUM0"`-`"NUM9"`,
 `"ALT"`, `"LSHIFT"`, `"RCTRL"`..., `"UP"`, `"DOWN"`, `"LEFT"`, `"RIGHT"`,
 `"PAGEUP"`, `"PAGEDOWN"`, `"HOME"`, `"END"`, `"INSERT"`, `"DELETE"`,
 `"MOUSELEFT"`, `"MOUSERIGHT"`, `"MOUSEMIDDLE"`, `"MOUSE4"`, `"MOUSE5"`, or
-a virtual-key code. French names work too (`"ENTREE"`, `"ECHAP"`,
-`"HAUT"`, `"BAS"`, `"GAUCHE"`, `"DROITE"`, `"FIN"`, `"MAJ"`...).
+a virtual-key code.
 
 Xbox controller: `"PAD_A"`, `"PAD_B"`, `"PAD_X"`, `"PAD_Y"`, `"PAD_LB"`,
 `"PAD_RB"`, `"PAD_LT"`, `"PAD_RT"`, `"PAD_UP"`, `"PAD_DOWN"`,
@@ -346,7 +339,7 @@ Colors: `"#RRGGBB"`, `"#RRGGBBAA"`, `[r, g, b]`, `[r, g, b, a]` (0-255).
 
 | call | |
 |---|---|
-| `save_data(map)`, `load_data()` | keep data between sessions (`scripts-donnees\<script>.json`) |
+| `save_data(map)`, `load_data()` | keep data between sessions (`script-data\<script>.json`) |
 | `random()`, `random(a, b)` | a random number from 0 to 1, or a whole number from a to b |
 | `seconds()`, `frame()` | seconds since the scripts started, the frame number |
 | `log(text)`, `print(text)` | a line in `RhaiHook.log` |
@@ -358,11 +351,11 @@ Colors: `"#RRGGBB"`, `"#RRGGBBAA"`, `[r, g, b]`, `[r, g, b, a]` (0-255).
 | problem | what to do |
 |---|---|
 | No `RhaiHook.log` at all | larp did not load the `.asi`: check that `RhaiHook.asi` is directly in `Larp\mods` (not in a sub-folder) and that your larp version has the `mods` loader. |
-| The log stops at "pas d'image du jeu" | the game was not found: RhaiHook only runs inside larp with the game loaded. |
-| The log says "tick impossible" | a native it needs is missing: another build of the game? Open an issue with your log. |
-| No notification or menu on screen, but the log says "prêt" | switch the game to windowed or borderless mode; exclusive fullscreen hides the overlay. |
-| "les scripts tournent" never appears | scripts start once you are in play (not on the loading screen). |
-| A script does nothing | look for its name in the log: a syntax error ("erreur de syntaxe") or a runtime error ("erreur dans tick()") with the line. |
+| The log stops at "no game image" | the game was not found: RhaiHook only runs inside larp with the game loaded. |
+| The log says "cannot hook the tick" | a native it needs is missing: another build of the game? Open an issue with your log. |
+| No notification or menu on screen, but the log says "ready" | switch the game to windowed or borderless mode; exclusive fullscreen hides the overlay. |
+| "scripts run in game script" never appears | scripts start once you are in play (not on the loading screen). |
+| A script does nothing | look for its name in the log: a "syntax error" or an "error in tick()", with the line. |
 | `money()` gives -1 | the cash is searched in memory on the first call (a few seconds); call it again. |
 | A key does nothing | larp may already use it (F4-F12); pick another one. |
 | Two menus or scripts running twice | turn off your larp build's own "Scripts" option. |
@@ -381,7 +374,7 @@ cargo build --release      # target\release\rhaihook.dll (rename to RhaiHook.asi
 cargo test                 # unit tests
 ```
 
-`outils\paquet.ps1` builds and assembles the release zip in `dist\`.
+`tools\package.ps1` builds and assembles the release zip in `dist\`.
 
 The test against the real game image (natives found, hook prologue,
 weather code):

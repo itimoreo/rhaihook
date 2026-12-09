@@ -1,22 +1,22 @@
-# Mentions de tiers
+# Third-party notices
 
-RhaiHook est sous licence GPL v3 ou ultérieure (voir `LICENSE`). Il reprend
-des idées et du code des projets suivants.
+RhaiHook is licensed under the GPL v3 or later (see `LICENSE`). It borrows
+ideas and code from the following projects.
 
 ## larp (GPL v3)
 
-Le moteur de scripts (`src/api.rs`, `src/scripts.rs`), l'argent
-(`src/money.rs`) et la liste des natives nommées (`src/natives.rs`) sont
-adaptés du scripthook écrit dans un fork de
-[larp](https://github.com/gamingwithhomie/larp), sous GPL v3.
+The script engine (`src/api.rs`, `src/scripts.rs`), money (`src/money.rs`)
+and the list of named natives (`src/natives.rs`) are adapted from the script
+hook written in a fork of [larp](https://github.com/gamingwithhomie/larp),
+under the GPL v3.
 
 ## ViceHook (MIT)
 
-La façon de trouver le jeu, de lier les natives à leurs fonctions, le tick
-dans `PLAYER_PED_ID` avec l'élection d'un script du jeu, le blocage des
-entrées et l'affichage en fenêtre transparente reprennent la conception de
-[ViceHook](https://github.com/0x000NULL/vicehook). Aucun fichier de ViceHook
-n'est inclus ; le code est réécrit en Rust. Sa licence :
+How the game is found, how natives are bound to their functions, the tick in
+`PLAYER_PED_ID` with the election of a game script, input blocking and the
+transparent overlay window follow the design of
+[ViceHook](https://github.com/0x000NULL/vicehook). No ViceHook file is
+included; the code is rewritten in Rust. Its license:
 
 ```
 MIT License
@@ -42,21 +42,21 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## La liste des noms des natives
+## Native names
 
-RhaiHook n'inclut pas de base de noms : il lit `RhaiHook\natives.tsv` si on
-l'y met (colonnes : hash, espace de noms, noms séparés par `|`). Qui
-distribue un tel fichier doit créditer ses sources selon leurs licences (par
-exemple la NativeDB de GTA VI, sous CC BY 4.0).
+RhaiHook ships no name database: it reads `RhaiHook\natives.tsv` if you put
+one there (columns: hash, namespace, names separated by `|`). Whoever
+distributes such a file must credit its sources under their licenses (for
+example the GTA VI NativeDB, under CC BY 4.0).
 
-## Bibliothèques
+## Libraries
 
-[Rhai](https://rhai.rs) (MIT ou Apache 2.0), [iced-x86](https://github.com/icedland/iced)
-(MIT), [windows-rs](https://github.com/microsoft/windows-rs) (MIT ou
-Apache 2.0), [cc](https://github.com/rust-lang/cc-rs) (MIT ou Apache 2.0).
+[Rhai](https://rhai.rs) (MIT or Apache 2.0), [iced-x86](https://github.com/icedland/iced)
+(MIT), [windows-rs](https://github.com/microsoft/windows-rs) (MIT or
+Apache 2.0), [cc](https://github.com/rust-lang/cc-rs) (MIT or Apache 2.0).
 
-## Le jeu
+## The game
 
-RhaiHook ne contient ni code, ni données, ni ressources du jeu. GTA VI est
-une marque de Take-Two Interactive. Ce projet n'est affilié ni à Rockstar
-Games, ni à Take-Two, ni aux auteurs de larp, de VIctory ou de ViceHook.
+RhaiHook contains no game code, data or assets. GTA VI is a trademark of
+Take-Two Interactive. This project is not affiliated with Rockstar Games,
+Take-Two, or the authors of larp, VIctory or ViceHook.

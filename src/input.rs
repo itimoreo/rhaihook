@@ -1,18 +1,17 @@
-//! Le clavier et les manettes, vus par RhaiHook, et le jeu privé de ses
-//! touches quand un script le demande (un menu ouvert).
+//! The keyboard and controllers as RhaiHook sees them, and the game kept
+//! from seeing them when a script asks (a menu is open).
 //!
-//! Les touches sont lues une fois par tick : celles qu'un script a demandées,
-//! seulement quand la fenêtre du jeu est devant (méthode de RhaiHook : une
-//! pression ne compte qu'une fois, quel que soit le thread du tick). Les
-//! boutons d'une manette Xbox (XInput) comptent comme les touches
-//! `VK_GAMEPAD_*`.
+//! Keys are read once per tick: the ones a script asked for, and only while
+//! the game's window is in front (so a press counts once, whatever thread
+//! runs the tick). The buttons of an Xbox controller (XInput) count as the
+//! `VK_GAMEPAD_*` keys.
 //!
-//! Blocage (repris de ViceHook) : larp lit le clavier par `GetAsyncKeyState`
-//! et les manettes Xbox par `XInputGetState`. Les deux sont détournées ;
-//! tant qu'un script demande le blocage, elles répondent « rien d'appuyé »
-//! à tous sauf à RhaiHook, qui appelle les originales. Un blocage tombe de
-//! lui-même 500 ms après le dernier tick (menu pause, chargement) : le
-//! joueur n'est jamais coincé.
+//! Blocking (from ViceHook): larp reads the keyboard through
+//! `GetAsyncKeyState` and Xbox controllers through `XInputGetState`. Both
+//! are hooked; while a script asks for a block, they answer "nothing
+//! pressed" to everyone but RhaiHook, which calls the originals. A block
+//! lapses by itself 500 ms after the last tick (pause menu, loading): the
+//! player is never stuck.
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
@@ -25,24 +24,24 @@ use windows_sys::Win32::UI::Input::XboxController::{
     XINPUT_GAMEPAD_X, XINPUT_GAMEPAD_Y, XINPUT_STATE,
 };
 
-/// Bloquer le clavier, ou la navigation à la manette (croix, A, B).
+/// Block the keyboard, or controller navigation (D-pad, A, B).
 pub const BLOCK_KEYBOARD: u32 = 1;
 pub const BLOCK_PAD: u32 = 2;
-/// Après combien de temps sans tick un blocage tombe.
+/// How long without a tick before a block lapses.
 const BLOCK_LAPSE_MS: u64 = 500;
 
 type KeyFn = unsafe extern "system" fn(i32) -> i16;
 type PadFn = unsafe extern "system" fn(u32, *mut XINPUT_STATE) -> u32;
 
-/// Les originales (après crochet) ou les fonctions elles-mêmes.
+/// The originals (once hooked) or the functions themselves.
 static KEY_FN: AtomicUsize = AtomicUsize::new(0);
 static PAD_FN: AtomicUsize = AtomicUsize::new(0);
 static BLOCK: AtomicU32 = AtomicU32::new(0);
 static BLOCK_AT: AtomicU64 = AtomicU64::new(0);
 static BLOCK_NEXT: AtomicU32 = AtomicU32::new(0);
 
-/// Les touches : à l'image d'avant, à celle-ci, et celles qu'un script a
-/// demandées (seules celles-là sont lues).
+/// The keys: at the previous frame, at this one, and the ones a script
+/// asked for (only those are read).
 struct Keys {
     before: [bool; 256],
     now: [bool; 256],
@@ -51,7 +50,7 @@ struct Keys {
 
 static KEYS: Mutex<Keys> = Mutex::new(Keys { before: [false; 256], now: [false; 256], watched: [false; 256] });
 
-/// Les manettes : leur état lu, si une est branchée, quand réessayer.
+/// The controllers: their state, whether one is plugged in, when to retry.
 struct Pads {
     state: [XINPUT_STATE; 4],
     on: [bool; 4],
@@ -60,7 +59,7 @@ struct Pads {
 
 static PADS: Mutex<Option<Pads>> = Mutex::new(None);
 
-/// Les boutons de manette et leurs touches `VK_GAMEPAD_*`.
+/// The controller buttons and their `VK_GAMEPAD_*` keys.
 const PAD_KEYS: [(u16, u8); 14] = [
     (XINPUT_GAMEPAD_A, 0xc3),
     (XINPUT_GAMEPAD_B, 0xc4),
@@ -81,7 +80,7 @@ const PAD_LEFT_TRIGGER: u8 = 0xc9;
 const PAD_RIGHT_TRIGGER: u8 = 0xca;
 
 fn now_ms() -> u64 {
-    // SAFETY: une simple question.
+    // SAFETY: a plain query.
     unsafe { GetTickCount64() }
 }
 
@@ -89,13 +88,13 @@ fn blocked(what: u32) -> bool {
     BLOCK.load(Ordering::Relaxed) & what != 0 && now_ms().saturating_sub(BLOCK_AT.load(Ordering::Relaxed)) < BLOCK_LAPSE_MS
 }
 
-/// Si `vk` est enfoncée, sans blocage.
+/// Whether `vk` is down, ignoring any block.
 fn key_raw(vk: i32) -> bool {
     let f = KEY_FN.load(Ordering::Acquire);
     if f == 0 {
         return false;
     }
-    // SAFETY: `GetAsyncKeyState` ou son originale.
+    // SAFETY: `GetAsyncKeyState` or its original.
     let k: KeyFn = unsafe { std::mem::transmute(f) };
     (unsafe { k(vk) }) < 0
 }
@@ -104,13 +103,13 @@ unsafe extern "system" fn hooked_key(vk: i32) -> i16 {
     if blocked(BLOCK_KEYBOARD) {
         return 0;
     }
-    // SAFETY: l'originale.
+    // SAFETY: the original.
     let k: KeyFn = unsafe { std::mem::transmute(KEY_FN.load(Ordering::Acquire)) };
     unsafe { k(vk) }
 }
 
 unsafe extern "system" fn hooked_pad(slot: u32, state: *mut XINPUT_STATE) -> u32 {
-    // SAFETY: l'originale, avec les arguments reçus.
+    // SAFETY: the original, with the arguments received.
     let p: PadFn = unsafe { std::mem::transmute(PAD_FN.load(Ordering::Acquire)) };
     let r = unsafe { p(slot, state) };
     if r == 0 && !state.is_null() && blocked(BLOCK_PAD) {
@@ -120,18 +119,18 @@ unsafe extern "system" fn hooked_pad(slot: u32, state: *mut XINPUT_STATE) -> u32
             | XINPUT_GAMEPAD_DPAD_RIGHT
             | XINPUT_GAMEPAD_A
             | XINPUT_GAMEPAD_B;
-        // SAFETY: l'état que l'appelant nous a donné, rempli par l'originale.
+        // SAFETY: the state the caller gave us, filled by the original.
         unsafe { (*state).Gamepad.wButtons &= !nav };
     }
     r
 }
 
-/// L'adresse d'une fonction exportée par `dll` (chargée au besoin).
+/// The address of a function exported by `dll` (loaded if needed).
 fn export(dll: &str, name: &str) -> usize {
     use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW};
     let wide: Vec<u16> = dll.encode_utf16().chain([0]).collect();
     let cname = std::ffi::CString::new(name).unwrap_or_default();
-    // SAFETY: des chaînes terminées par 0.
+    // SAFETY: null-terminated strings.
     unsafe {
         let mut m = GetModuleHandleW(wide.as_ptr());
         if m.is_null() {
@@ -144,36 +143,36 @@ fn export(dll: &str, name: &str) -> usize {
     }
 }
 
-/// Lit les fonctions d'entrée et pose les crochets de blocage.
+/// Finds the input functions and installs the blocking hooks.
 pub fn install() {
     let key = export("user32.dll", "GetAsyncKeyState");
     KEY_FN.store(key, Ordering::Release);
     if key != 0 {
-        // SAFETY: une fonction de Windows, de la convention `KeyFn`.
+        // SAFETY: a Windows function, with the `KeyFn` convention.
         match unsafe { crate::hook::install(key, hooked_key as *const () as usize) } {
             Ok(original) => KEY_FN.store(original, Ordering::Release),
-            Err(e) => crate::log!("entrées : GetAsyncKeyState non détournée ({e}), le clavier ne peut pas être bloqué"),
+            Err(e) => crate::log!("input: GetAsyncKeyState not hooked ({e}), the keyboard cannot be blocked"),
         }
     }
     let pad = export("xinput1_4.dll", "XInputGetState");
     PAD_FN.store(pad, Ordering::Release);
     if pad == 0 {
-        crate::log!("entrées : pas de XInput, pas de manette");
+        crate::log!("input: no XInput, no controller");
         return;
     }
-    // SAFETY: une fonction de Windows, de la convention `PadFn`.
+    // SAFETY: a Windows function, with the `PadFn` convention.
     match unsafe { crate::hook::install(pad, hooked_pad as *const () as usize) } {
         Ok(original) => PAD_FN.store(original, Ordering::Release),
-        Err(e) => crate::log!("entrées : XInputGetState non détournée ({e}), les manettes ne peuvent pas être bloquées"),
+        Err(e) => crate::log!("input: XInputGetState not hooked ({e}), controllers cannot be blocked"),
     }
 }
 
-/// Si la fenêtre devant est une de ce processus.
+/// Whether the foreground window belongs to this process.
 pub fn focused() -> bool {
     use windows_sys::Win32::System::Threading::GetCurrentProcessId;
     use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
     let mut pid = 0u32;
-    // SAFETY: des questions simples ; une fenêtre nulle donne 0.
+    // SAFETY: plain queries; a null window gives 0.
     unsafe {
         let w = GetForegroundWindow();
         GetWindowThreadProcessId(w, &mut pid);
@@ -181,18 +180,18 @@ pub fn focused() -> bool {
     }
 }
 
-/// Les boutons de toutes les manettes branchées, et leurs gâchettes
-/// (bit 0 gauche, bit 1 droite). Une prise vide n'est relue que toutes les
-/// 2 s (lire une prise vide prend une milliseconde).
+/// The buttons of every connected controller, and their triggers (bit 0
+/// left, bit 1 right). An empty slot is only read again every 2 s (reading
+/// an empty slot takes a millisecond).
 fn pads() -> (u16, u8) {
     let f = PAD_FN.load(Ordering::Acquire);
     if f == 0 {
         return (0, 0);
     }
-    // SAFETY: `XInputGetState` ou son originale.
+    // SAFETY: `XInputGetState` or its original.
     let read: PadFn = unsafe { std::mem::transmute(f) };
     let mut guard = PADS.lock().unwrap_or_else(|e| e.into_inner());
-    // SAFETY: des états de manette tout à zéro sont valides.
+    // SAFETY: all-zero controller states are valid.
     let p = guard.get_or_insert_with(|| Pads { state: unsafe { std::mem::zeroed() }, on: [false; 4], retry: [0; 4] });
     let now = now_ms();
     let (mut buttons, mut triggers) = (0u16, 0u8);
@@ -200,7 +199,7 @@ fn pads() -> (u16, u8) {
         if !p.on[i] && now < p.retry[i] {
             continue;
         }
-        // SAFETY: un état à nous.
+        // SAFETY: a state of ours.
         p.on[i] = unsafe { read(i as u32, &mut p.state[i]) } == 0;
         if !p.on[i] {
             p.retry[i] = now + 2000;
@@ -218,7 +217,7 @@ fn pads() -> (u16, u8) {
     (buttons, triggers)
 }
 
-/// Le début d'un tick : les touches demandées, lues.
+/// The start of a tick: the watched keys are read.
 pub fn begin_tick() {
     let focus = focused();
     let (buttons, triggers) = if focus { pads() } else { (0, 0) };
@@ -243,36 +242,37 @@ pub fn begin_tick() {
     }
 }
 
-/// La fin d'un tick : le blocage demandé pendant ce tick s'applique.
+/// The end of a tick: the block asked for during this tick applies.
 pub fn end_tick() {
     BLOCK.store(BLOCK_NEXT.swap(0, Ordering::AcqRel), Ordering::Relaxed);
     BLOCK_AT.store(now_ms(), Ordering::Relaxed);
 }
 
-/// Demande, pour ce tick, que le jeu ne voie pas `what` (`BLOCK_*`).
+/// Asks, for this tick, that the game does not see `what` (`BLOCK_*`).
 pub fn block(what: u32) {
     BLOCK_NEXT.fetch_or(what, Ordering::AcqRel);
 }
 
-/// Note que `vk` est demandée (lue dès le tick suivant).
+/// Marks `vk` as watched (read from the next tick on).
 pub fn watch(vk: u8) {
     KEYS.lock().unwrap_or_else(|e| e.into_inner()).watched[vk as usize] = true;
 }
 
-/// Si `vk` est enfoncée à ce tick.
+/// Whether `vk` is down at this tick.
 pub fn down(vk: u8) -> bool {
     watch(vk);
     KEYS.lock().unwrap_or_else(|e| e.into_inner()).now[vk as usize]
 }
 
-/// Si `vk` vient d'être enfoncée (pas au tick d'avant).
+/// Whether `vk` was just pressed (not down at the previous tick).
 pub fn pressed(vk: u8) -> bool {
     watch(vk);
     let k = KEYS.lock().unwrap_or_else(|e| e.into_inner());
     k.now[vk as usize] && !k.before[vk as usize]
 }
 
-/// Le code de touche d'un nom (`A`, `7`, `F11`, `NUM0`, `SHIFT`, `PAD_A`...).
+/// The key code of a name (`A`, `7`, `F11`, `NUM0`, `SHIFT`, `PAD_A`...).
+/// A few French names are accepted too, for scripts written for larp.
 pub fn vk(name: &str) -> Option<u8> {
     let n = name.trim().to_ascii_uppercase();
     let b = n.as_bytes();
@@ -350,6 +350,7 @@ mod tests {
     fn keys_are_known_by_their_names() {
         assert_eq!(vk("a"), Some(b'A'));
         assert_eq!(vk("F9"), Some(0x78));
+        assert_eq!(vk("end"), Some(0x23));
         assert_eq!(vk("fin"), Some(0x23));
         assert_eq!(vk("NUM5"), Some(0x65));
         assert_eq!(vk("pad_a"), Some(0xc3));
@@ -365,10 +366,10 @@ mod tests {
         end_tick();
         assert!(blocked(BLOCK_KEYBOARD));
         assert!(!blocked(BLOCK_PAD));
-        // Sans tick depuis plus de 500 ms : levé.
+        // No tick for more than 500 ms: lifted.
         BLOCK_AT.store(now_ms().saturating_sub(BLOCK_LAPSE_MS + 1), Ordering::Relaxed);
         assert!(!blocked(BLOCK_KEYBOARD));
-        // Un tick sans demande : levé.
+        // A tick with no request: lifted.
         end_tick();
         assert!(!blocked(BLOCK_KEYBOARD));
     }

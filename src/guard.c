@@ -1,14 +1,14 @@
-// RhaiHook : un appel du code du jeu, une faute rattrapée.
+// RhaiHook: a call into the game's code, with a fault caught.
 //
-// Rust n'a pas de __try : une faute dans une fonction du jeu (une native
-// appelée avec de mauvais arguments) tuerait le jeu. Ici elle est rattrapée
-// et son code rendu ; aucune trame Rust n'est entre le __try et le code du
-// jeu, donc rien de Rust n'est sauté.
+// Rust has no __try: a fault in a game function (a native called with wrong
+// arguments) would kill the game. Here it is caught and its code returned;
+// no Rust frame sits between the __try and the game's code, so no Rust code
+// is skipped.
 #include <windows.h>
 
 typedef void (*rh_handler)(void *context);
 
-// 0 : la fonction est revenue ; sinon le code de l'exception (0xC0000005...).
+// 0: the function returned; otherwise the exception code (0xC0000005...).
 unsigned long rh_call_guarded(rh_handler handler, void *context) {
     __try {
         handler(context);

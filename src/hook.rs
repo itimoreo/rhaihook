@@ -1,17 +1,17 @@
-//! Les crochets : une fonction détournée vers une des nôtres, sa version
-//! d'origine toujours appelable (le rôle de MinHook dans ViceHook).
+//! Hooks: a function redirected to one of ours, its original version still
+//! callable (MinHook's job in ViceHook).
 //!
-//! Les premières instructions de la fonction (au moins 5 octets) sont
-//! recopiées dans un emplacement proche (à ±2 Go) par l'encodeur d'iced-x86,
-//! qui corrige les sauts relatifs et les accès relatifs à RIP ; elles sont
-//! suivies d'un saut vers la suite de la fonction : c'est l'« origine ». À la
-//! place de ces instructions, un `jmp rel32` vers un relais (`jmp [rip+0]`
-//! vers notre fonction) dans le même emplacement.
+//! The function's first instructions (at least 5 bytes) are copied to a
+//! nearby slot (within ±2 GB) by iced-x86's encoder, which fixes relative
+//! branches and RIP-relative accesses; they are followed by a jump to the
+//! rest of the function: that is the "original". In place of those
+//! instructions goes a `jmp rel32` to a relay (`jmp [rip+0]` to our
+//! function) in the same slot.
 //!
-//! Pendant l'écriture, les autres threads du processus sont gelés ; un
-//! thread arrêté au milieu des octets remplacés est déplacé à l'instruction
-//! correspondante de la copie. Rien n'est alloué pendant le gel (un thread
-//! gelé peut tenir le verrou du tas).
+//! While patching, the process's other threads are frozen; a thread stopped
+//! inside the replaced bytes is moved to the matching instruction of the
+//! copy. Nothing is allocated while they are frozen (a frozen thread may
+//! hold the heap lock).
 
 use std::sync::Mutex;
 
@@ -31,38 +31,38 @@ use windows_sys::Win32::System::Threading::{
     THREAD_GET_CONTEXT, THREAD_QUERY_INFORMATION, THREAD_SET_CONTEXT, THREAD_SUSPEND_RESUME,
 };
 
-/// Un emplacement : relais, copie, saut de retour.
+/// A slot: relay, copy, jump back.
 const SLOT: usize = 128;
 const PAGE: usize = 0x1000;
-/// `jmp [rip+0]` suivi de l'adresse : 14 octets.
+/// `jmp [rip+0]` followed by the address: 14 bytes.
 const ABS_JUMP: usize = 14;
-/// La portée d'un `jmp rel32`, avec de la marge.
+/// The reach of a `jmp rel32`, with a margin.
 const REACH: usize = 0x7FF0_0000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HookError {
-    /// Une instruction illisible, ou la fonction finit avant 5 octets.
+    /// An unreadable instruction, or the function ends before 5 bytes.
     Code(usize),
-    /// L'encodeur n'a pas pu recopier les instructions.
+    /// The encoder could not relocate the instructions.
     Encode(String),
-    /// Pas de page libre à portée.
+    /// No free page in reach.
     NoRoom,
-    /// La page de la fonction ne devient pas inscriptible.
+    /// The function's page cannot be made writable.
     Protect,
 }
 
 impl std::fmt::Display for HookError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            HookError::Code(at) => write!(f, "code illisible ou trop court à {at:#x}"),
-            HookError::Encode(e) => write!(f, "recopie impossible : {e}"),
-            HookError::NoRoom => write!(f, "pas de page libre à portée"),
-            HookError::Protect => write!(f, "page non inscriptible"),
+            HookError::Code(at) => write!(f, "unreadable or too short code at {at:#x}"),
+            HookError::Encode(e) => write!(f, "cannot relocate: {e}"),
+            HookError::NoRoom => write!(f, "no free page in reach"),
+            HookError::Protect => write!(f, "page not writable"),
         }
     }
 }
 
-/// Les pages d'emplacements : (adresse, octets pris).
+/// The slot pages: (address, bytes used).
 static PAGES: Mutex<Vec<(usize, usize)>> = Mutex::new(Vec::new());
 
 fn abs_jump(to: u64) -> [u8; ABS_JUMP] {
@@ -72,7 +72,7 @@ fn abs_jump(to: u64) -> [u8; ABS_JUMP] {
     j
 }
 
-/// Un emplacement libre à portée de `near`.
+/// A free slot within reach of `near`.
 fn slot_near(near: usize) -> Result<usize, HookError> {
     let mut pages = PAGES.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(p) = pages.iter_mut().find(|(page, used)| page.abs_diff(near) < REACH && used + SLOT <= PAGE) {
@@ -87,7 +87,7 @@ fn slot_near(near: usize) -> Result<usize, HookError> {
             if at < GRANULE {
                 continue;
             }
-            // SAFETY: une réservation à une adresse donnée ; nulle si elle est prise.
+            // SAFETY: a reservation at a given address; null if it is taken.
             let page = unsafe { VirtualAlloc(at as *const _, PAGE, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE) } as usize;
             if page != 0 {
                 pages.push((page, SLOT));
@@ -98,7 +98,7 @@ fn slot_near(near: usize) -> Result<usize, HookError> {
     Err(HookError::NoRoom)
 }
 
-/// Les instructions à recopier : au moins 5 octets depuis `target`.
+/// The instructions to copy: at least 5 bytes from `target`.
 fn displaced(code: &[u8], target: usize) -> Result<(Vec<Instruction>, usize), HookError> {
     let mut decoder = Decoder::with_ip(64, code, target as u64, DecoderOptions::NONE);
     let mut out = Vec::new();
@@ -121,8 +121,8 @@ fn displaced(code: &[u8], target: usize) -> Result<(Vec<Instruction>, usize), Ho
     Ok((out, len))
 }
 
-/// Combien d'octets un crochet à `target` (code : `code`) recopierait, la
-/// recopie essayée à une adresse voisine.
+/// How many bytes a hook at `target` (code: `code`) would copy, the
+/// relocation tried at a nearby address.
 pub fn copy_len(code: &[u8], target: usize) -> Result<usize, HookError> {
     let (instructions, len) = displaced(code, target)?;
     let block = InstructionBlock::new(&instructions, (target + 0x1000_0000) as u64);
@@ -130,7 +130,7 @@ pub fn copy_len(code: &[u8], target: usize) -> Result<usize, HookError> {
     Ok(len)
 }
 
-/// Les autres threads du processus, gelés.
+/// The process's other threads, frozen.
 struct Frozen {
     threads: Vec<HANDLE>,
 }
@@ -140,7 +140,7 @@ impl Frozen {
         let me = unsafe { GetCurrentThreadId() };
         let pid = unsafe { GetCurrentProcessId() };
         let mut ids = Vec::with_capacity(256);
-        // SAFETY: un instantané des threads, parcouru puis fermé.
+        // SAFETY: a thread snapshot, walked then closed.
         unsafe {
             let snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
             if snap != INVALID_HANDLE_VALUE {
@@ -159,16 +159,16 @@ impl Frozen {
                 CloseHandle(snap);
             }
         }
-        // Toute l'allocation est faite avant le premier gel.
+        // All allocation happens before the first thread is frozen.
         let mut threads = Vec::with_capacity(ids.len());
         for id in ids {
             let access = THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_SET_CONTEXT | THREAD_QUERY_INFORMATION;
-            // SAFETY: un thread de notre processus ; nul s'il est fini.
+            // SAFETY: a thread of our process; null if it has ended.
             let h = unsafe { OpenThread(access, 0, id) };
             if h.is_null() {
                 continue;
             }
-            // SAFETY: un handle ouvert ci-dessus.
+            // SAFETY: a handle opened above.
             if unsafe { SuspendThread(h) } == u32::MAX {
                 unsafe { CloseHandle(h) };
                 continue;
@@ -178,13 +178,13 @@ impl Frozen {
         Frozen { threads }
     }
 
-    /// Déplace un thread arrêté dans `[from, from + len)` à l'endroit
-    /// correspondant de la copie (`map` : décalage d'origine -> adresse).
+    /// Moves a thread stopped in `[from, from + len)` to the matching place
+    /// in the copy (`map`: original offset -> address).
     fn move_out(&self, from: usize, len: usize, map: &[(usize, usize)]) {
         #[repr(C, align(16))]
         struct Aligned(CONTEXT);
         for &h in &self.threads {
-            // SAFETY: un contexte aligné, rempli par Windows pour un thread gelé.
+            // SAFETY: an aligned context, filled by Windows for a frozen thread.
             unsafe {
                 let mut c: Aligned = std::mem::zeroed();
                 c.0.ContextFlags = CONTEXT_CONTROL_AMD64;
@@ -206,7 +206,7 @@ impl Frozen {
 impl Drop for Frozen {
     fn drop(&mut self) {
         for &h in &self.threads {
-            // SAFETY: des handles gelés par `all`.
+            // SAFETY: handles frozen by `all`.
             unsafe {
                 ResumeThread(h);
                 CloseHandle(h);
@@ -215,16 +215,16 @@ impl Drop for Frozen {
     }
 }
 
-/// Détourne la fonction `target` vers `detour` ; l'adresse de sa version
-/// d'origine.
+/// Redirects the function `target` to `detour`; returns the address of its
+/// original version.
 ///
 /// # Safety
-/// `target` est le début d'une fonction exécutable d'au moins 5 octets
-/// qu'aucun saut ne vise dans ses 5 premiers octets ; `detour` a la même
-/// signature et vit aussi longtemps que le processus.
+/// `target` is the start of an executable function of at least 5 bytes
+/// that no branch targets within its first 5 bytes; `detour` has the same
+/// signature and lives as long as the process.
 pub unsafe fn install(target: usize, detour: usize) -> Result<usize, HookError> {
-    // SAFETY: du code chargé, lu sur 32 octets au plus (dans la même fonction
-    // ou du code voisin, sans effet).
+    // SAFETY: loaded code, 32 bytes read at most (in the same function or
+    // the code next to it, with no effect).
     let code = unsafe { std::slice::from_raw_parts(target as *const u8, 32) };
     let (instructions, len) = displaced(code, target)?;
     let slot = slot_near(target)?;
@@ -234,13 +234,13 @@ pub unsafe fn install(target: usize, detour: usize) -> Result<usize, HookError> 
         .map_err(|e| HookError::Encode(e.to_string()))?;
     let moved = &encoded.code_buffer;
     if ABS_JUMP + moved.len() + ABS_JUMP > SLOT {
-        return Err(HookError::Encode(format!("{} octets recopiés, trop", moved.len())));
+        return Err(HookError::Encode(format!("{} bytes relocated, too many", moved.len())));
     }
     let mut slot_bytes = Vec::with_capacity(SLOT);
     slot_bytes.extend_from_slice(&abs_jump(detour as u64));
     slot_bytes.extend_from_slice(moved);
     slot_bytes.extend_from_slice(&abs_jump((target + len) as u64));
-    // Où va un thread arrêté au début de chaque instruction recopiée.
+    // Where a thread stopped at the start of each copied instruction goes.
     let mut offset = 0usize;
     let map: Vec<(usize, usize)> = instructions
         .iter()
@@ -256,12 +256,12 @@ pub unsafe fn install(target: usize, detour: usize) -> Result<usize, HookError> 
     let rel = slot as i64 - (target as i64 + 5);
     patch[1..5].copy_from_slice(&(rel as i32).to_le_bytes());
 
-    // SAFETY: notre emplacement, exécutable et inscriptible.
+    // SAFETY: our slot, executable and writable.
     unsafe { std::ptr::copy_nonoverlapping(slot_bytes.as_ptr(), slot as *mut u8, slot_bytes.len()) };
     let frozen = Frozen::all();
     let mut old = 0u32;
-    // SAFETY: les premiers octets de la fonction, rendus inscriptibles le
-    // temps de l'écriture, les autres threads gelés.
+    // SAFETY: the function's first bytes, made writable for the write,
+    // the other threads frozen.
     unsafe {
         if VirtualProtect(target as *const _, len, PAGE_EXECUTE_READWRITE, &mut old) == 0 {
             return Err(HookError::Protect);
@@ -280,9 +280,9 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    /// Une page exécutable à nous, avec `code` au début.
+    /// An executable page of ours, with `code` at its start.
     fn page_with(code: &[u8]) -> usize {
-        // SAFETY: une page à nous.
+        // SAFETY: a page of ours.
         unsafe {
             let p = VirtualAlloc(std::ptr::null(), PAGE, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE) as usize;
             std::ptr::copy_nonoverlapping(code.as_ptr(), p as *mut u8, code.len());
@@ -294,7 +294,7 @@ mod tests {
     static ADD_ORIGINAL: AtomicUsize = AtomicUsize::new(0);
 
     unsafe extern "C" fn add_detour(a: u32, b: u32) -> u32 {
-        // SAFETY: l'origine rendue par `install`.
+        // SAFETY: the original returned by `install`.
         let original: Add = unsafe { std::mem::transmute(ADD_ORIGINAL.load(Ordering::SeqCst)) };
         1000 + unsafe { original(a, b) }
     }
@@ -303,11 +303,11 @@ mod tests {
     fn a_hooked_function_reaches_the_detour_and_its_original_still_works() {
         // push rbx ; mov eax, ecx ; add eax, edx ; pop rbx ; ret
         let f = page_with(&[0x53, 0x89, 0xc8, 0x01, 0xd0, 0x5b, 0xc3]);
-        // SAFETY: le code ci-dessus, de la convention `Add`.
+        // SAFETY: the code above, with the `Add` convention.
         unsafe {
             let add: Add = std::mem::transmute(f);
             assert_eq!(add(2, 3), 5);
-            let original = install(f, add_detour as *const () as usize).expect("crochet");
+            let original = install(f, add_detour as *const () as usize).expect("hook");
             ADD_ORIGINAL.store(original, Ordering::SeqCst);
             assert_eq!(add(2, 3), 1005);
             let original: Add = std::mem::transmute(original);
@@ -319,7 +319,7 @@ mod tests {
     static PICK_ORIGINAL: AtomicUsize = AtomicUsize::new(0);
 
     unsafe extern "C" fn pick_detour(x: u32) -> u32 {
-        // SAFETY: l'origine rendue par `install`.
+        // SAFETY: the original returned by `install`.
         let original: Pick = unsafe { std::mem::transmute(PICK_ORIGINAL.load(Ordering::SeqCst)) };
         100 + unsafe { original(x) }
     }
@@ -328,11 +328,11 @@ mod tests {
     fn a_relative_branch_in_the_copied_code_still_lands_where_it_did() {
         // test ecx,ecx ; jz +6 ; mov eax,1 ; ret ; mov eax,2 ; ret
         let f = page_with(&[0x85, 0xc9, 0x74, 0x06, 0xb8, 1, 0, 0, 0, 0xc3, 0xb8, 2, 0, 0, 0, 0xc3]);
-        // SAFETY: le code ci-dessus, de la convention `Pick`.
+        // SAFETY: the code above, with the `Pick` convention.
         unsafe {
             let pick: Pick = std::mem::transmute(f);
             assert_eq!((pick(0), pick(7)), (2, 1));
-            let original = install(f, pick_detour as *const () as usize).expect("crochet");
+            let original = install(f, pick_detour as *const () as usize).expect("hook");
             PICK_ORIGINAL.store(original, Ordering::SeqCst);
             assert_eq!((pick(0), pick(7)), (102, 101));
             let original: Pick = std::mem::transmute(original);
@@ -342,9 +342,9 @@ mod tests {
 
     #[test]
     fn a_function_too_short_is_refused() {
-        // ret, puis du remplissage
+        // ret, then padding
         let f = page_with(&[0xc3, 0xcc, 0xcc, 0xcc, 0xcc, 0xcc]);
-        // SAFETY: une page à nous ; le crochet est refusé avant toute écriture.
+        // SAFETY: a page of ours; the hook is refused before any write.
         assert!(matches!(unsafe { install(f, add_detour as *const () as usize) }, Err(HookError::Code(_))));
     }
 }

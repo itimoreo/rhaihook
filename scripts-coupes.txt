@@ -1,1 +1,0 @@
-# Les scripts a ne pas lancer, un nom de fichier par ligne.
