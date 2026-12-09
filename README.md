@@ -1,12 +1,14 @@
 # RhaiHook
 
 A script hook for a Xbox game (Xbox Series build **1.0.2.1**) running under
-[larp](https://github.com/gamingwithhomie/larp). Scripts are written in
+[larp](https://github.com/larpcity/larp). Scripts are written in
 [Rhai](https://rhai.rs/book/), a small language close to Rust and
 JavaScript, and reload by themselves when you save them, even in game.
 
 Nothing to compile: one `.asi` file and one folder to drop in. A full
 trainer comes with it, written as a script.
+
+![The trainer's main menu and player menu](docs/trainer.png)
 
 ---
 
@@ -28,7 +30,7 @@ trainer comes with it, written as a script.
 ## Requirements
 
 - Windows 10 or 11, 64-bit.
-- [larp](https://github.com/gamingwithhomie/larp) installed and running
+- [larp](https://github.com/larpcity/larp) installed and running
   your own dump of the game. larp loads every `.asi` placed in its `mods`
   folder; RhaiHook needs nothing else from it.
 - The game at build **1.0.2.1** (the current one). On another build
@@ -413,7 +415,7 @@ GPL v3 or later ([LICENSE](LICENSE)). Third-party notices:
 [NOTICE.md](NOTICE.md).
 
 - Script engine and money search adapted from the script hook of a
-  [larp](https://github.com/gamingwithhomie/larp) fork (GPL v3).
+  [larp](https://github.com/larpcity/larp) fork (GPL v3).
 - Design of game detection, native binding, the tick, input blocking and
   the overlay from [ViceHook](https://github.com/0x000NULL/vicehook) (MIT),
   rewritten in Rust.

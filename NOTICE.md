@@ -7,7 +7,7 @@ ideas and code from the following projects.
 
 The script engine (`src/api.rs`, `src/scripts.rs`), money (`src/money.rs`)
 and the list of named natives (`src/natives.rs`) are adapted from the script
-hook written in a fork of [larp](https://github.com/gamingwithhomie/larp),
+hook written in a fork of [larp](https://github.com/larpcity/larp),
 under the GPL v3.
 
 ## ViceHook (MIT)
