@@ -1,0 +1,4 @@
+# Le runtime C lié dans la DLL : RhaiHook.asi n'exige pas d'installer le
+# redistribuable Visual C++.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
