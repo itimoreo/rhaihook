@@ -127,9 +127,9 @@ mod tests {
 
     #[test]
     fn a_text_is_read_to_its_end() {
-        let t = std::ffi::CString::new("Vice City").unwrap();
-        assert_eq!(read_text(t.as_ptr() as u64, 1024), "Vice City");
-        assert_eq!(read_text(t.as_ptr() as u64, 4), "Vice");
+        let t = std::ffi::CString::new("Hello world").unwrap();
+        assert_eq!(read_text(t.as_ptr() as u64, 1024), "Hello world");
+        assert_eq!(read_text(t.as_ptr() as u64, 5), "Hello");
         assert_eq!(read_text(0, 1024), "");
     }
 }

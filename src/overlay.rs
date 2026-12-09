@@ -597,7 +597,7 @@ pub(crate) mod tests {
         let mut p = Painter::new().expect("Direct2D");
         let items = vec![
             Item::Rect { x: 0.1, y: 0.1, w: 0.2, h: 0.1, color: 0xff00_00ff },
-            Item::Text { x: 0.5, y: 0.5, text: "Vice City".into(), size: 30.0, color: 0xffff_ffff, align: Align::Center, shadow: true },
+            Item::Text { x: 0.5, y: 0.5, text: "Hello world".into(), size: 30.0, color: 0xffff_ffff, align: Align::Center, shadow: true },
         ];
         let prims = p.scene(&items, &["speed: 120 km/h".into()], &[("hello".into(), 1.0)], 1920.0, 1080.0);
         assert_eq!(prims.len(), 1 + 2 + 2 + 3);

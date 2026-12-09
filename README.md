@@ -29,7 +29,7 @@ trainer comes with it, written as a script.
 
 - Windows 10 or 11, 64-bit.
 - [larp](https://github.com/gamingwithhomie/larp) installed and running
-  your own dump of GTA VI. larp loads every `.asi` placed in its `mods`
+  your own dump of the game. larp loads every `.asi` placed in its `mods`
   folder; RhaiHook needs nothing else from it.
 - The game at build **1.0.2.1** (the current one). On another build
   RhaiHook still starts and binds the game's natives, but money, health,
@@ -250,7 +250,7 @@ native with its hash (`0x...`), its namespace and its names separated by
 
 Arguments: whole numbers, decimals, `true`/`false`, entities, `vec3`,
 strings, `()` for 0, `pointer(x)` for a native that takes the address of a
-handle (`REMOVE_BLIP`, `DELETE_PED`...). In GTA VI an entity and a position
+handle (`REMOVE_BLIP`, `DELETE_PED`...). In this game an entity and a position
 each take two argument slots: RhaiHook does that for you.
 
 A native that writes its result to an address gets an `out()` buffer,

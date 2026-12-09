@@ -734,7 +734,7 @@ mod tests {
 
     #[test]
     fn joaat_is_the_games_hash() {
-        // Known GTA values: "adder" and "a_c_cat_01".
+        // Known game values: "adder" and "a_c_cat_01".
         assert_eq!(joaat("adder"), 0xb779_a091);
         assert_eq!(joaat("ADDER"), 0xb779_a091);
     }

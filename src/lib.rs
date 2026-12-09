@@ -1,4 +1,4 @@
-//! RhaiHook: a Rhai script hook for GTA VI (Xbox Series 1.0.2.1), loaded
+//! RhaiHook: a Rhai script hook for an Xbox Series game (1.0.2.1), loaded
 //! as an `.asi` by larp (or another layer of the VIctory family) from its
 //! `mods` folder.
 //!

@@ -47,7 +47,7 @@ SOFTWARE.
 RhaiHook ships no name database: it reads `RhaiHook\natives.tsv` if you put
 one there (columns: hash, namespace, names separated by `|`). Whoever
 distributes such a file must credit its sources under their licenses (for
-example the GTA VI NativeDB, under CC BY 4.0).
+example a community NativeDB, under CC BY 4.0).
 
 ## Libraries
 
@@ -57,6 +57,6 @@ Apache 2.0), [cc](https://github.com/rust-lang/cc-rs) (MIT or Apache 2.0).
 
 ## The game
 
-RhaiHook contains no game code, data or assets. GTA VI is a trademark of
-Take-Two Interactive. This project is not affiliated with Rockstar Games,
-Take-Two, or the authors of larp, VIctory or ViceHook.
+RhaiHook contains no game code, data or assets. The game is a trademark of
+its publisher. This project is not affiliated with the game's development
+studio, its publisher, or the authors of larp, VIctory or ViceHook.
