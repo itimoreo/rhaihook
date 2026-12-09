@@ -1,7 +1,7 @@
 ﻿# Construit RhaiHook et prépare le paquet à poser dans Larp\mods :
 #   dist\RhaiHook-<version>\RhaiHook.asi
 #   dist\RhaiHook-<version>\RhaiHook\scripts\*.rhai, scripts-coupes.txt
-#   dist\RhaiHook-<version>\LICENSE, NOTICE.md, README.md
+#   dist\RhaiHook-<version>\LICENSE, NOTICE.md, README.md, README.fr.md
 # et son archive dist\RhaiHook-<version>.zip.
 # -SansCompiler : reprend target\release\rhaihook.dll tel quel.
 param([switch]$SansCompiler)
@@ -27,7 +27,7 @@ New-Item -ItemType Directory -Force (Join-Path $dossier 'RhaiHook\scripts') | Ou
 Copy-Item $dll (Join-Path $dossier 'RhaiHook.asi')
 Copy-Item (Join-Path $racine 'scripts\*.rhai') (Join-Path $dossier 'RhaiHook\scripts')
 Copy-Item (Join-Path $racine 'scripts-coupes.txt') (Join-Path $dossier 'RhaiHook')
-foreach ($f in 'LICENSE', 'NOTICE.md', 'README.md') { Copy-Item (Join-Path $racine $f) $dossier }
+foreach ($f in 'LICENSE', 'NOTICE.md', 'README.md', 'README.fr.md') { Copy-Item (Join-Path $racine $f) $dossier }
 
 $zip = Join-Path $dist "$nom.zip"
 if (Test-Path $zip) { Remove-Item -Force $zip }
