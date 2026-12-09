@@ -1,6 +1,6 @@
 # RhaiHook
 
-A script hook for GTA VI (Xbox Series build **1.0.2.1**) running under
+A script hook for a Xbox game (Xbox Series build **1.0.2.1**) running under
 [larp](https://github.com/gamingwithhomie/larp). Scripts are written in
 [Rhai](https://rhai.rs/book/), a small language close to Rust and
 JavaScript, and reload by themselves when you save them, even in game.
@@ -425,6 +425,6 @@ GPL v3 or later ([LICENSE](LICENSE)). Third-party notices:
   the overlay from [ViceHook](https://github.com/0x000NULL/vicehook) (MIT),
   rewritten in Rust.
 
-RhaiHook contains no game code, data or assets. GTA VI is a trademark of
-Take-Two Interactive. This project is not affiliated with Rockstar Games,
-Take-Two, or the authors of larp, VIctory or ViceHook.
+RhaiHook contains no game code, data or assets. The Game is a trademark of
+a Big International Enterprise. This project is not affiliated with the development studio of THE game,
+the Big International Enterprise, or the authors of larp, VIctory or ViceHook.
